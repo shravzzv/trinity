@@ -1,11 +1,26 @@
+/**
+ * @fileoverview Contains a custom hook to manage state concerning
+ * Trinity's gamification domain.
+ */
+
 'use client'
 
 import { INITIAL_ANCHORS } from '@/constants/gamification'
-import { getLevelForXp, shouldCelebrateStreak } from '@/lib/gamification'
+import {
+  getLevelForXp,
+  getStreakCounters,
+  shouldCelebrateStreak,
+} from '@/lib/gamification'
 import { getProfile, updateProfile } from '@/lib/profile'
 import { requestSync, subscribeToSync } from '@/lib/sync'
-import type { Achievement } from '@/types/gamification'
+import type {
+  Achievement,
+  IncrementStreakParams,
+  StreakHistoryItem,
+} from '@/types/gamification'
 import { useEffect, useState } from 'react'
+import { v4 as uuidv4 } from 'uuid'
+import * as indexedDb from '@/lib/indexed-db'
 
 /**
  * Result returned by {@link useGamification}.
@@ -54,9 +69,10 @@ interface UseGamificationResult {
   spendAnchor: () => void
 
   /**
-   * Increments the user's current streak by one.
+   *
+   * @param outcome
    */
-  incrementStreak: () => void
+  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
 
   /**
    * Resets the user's current streak to zero.
@@ -92,10 +108,12 @@ interface UseGamificationResult {
  */
 export const useGamification = (): UseGamificationResult => {
   const [xp, setXp] = useState(0)
-  const [streak, setStreak] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [anchors, setAnchors] = useState(INITIAL_ANCHORS)
   const [achievements, setAchievements] = useState<Achievement[]>([])
+  const [streakHistory, setStreakHistory] = useState<
+    StreakHistoryItem[] | null
+  >(null)
 
   const queueAchievement = (achievement: Achievement) => {
     setAchievements((prev) => [...prev, achievement])
@@ -103,6 +121,14 @@ export const useGamification = (): UseGamificationResult => {
 
   const dismissAchievement = () => {
     setAchievements((prev) => prev.slice(1))
+  }
+
+  const celebrateStreak = (streak: number) => {
+    queueAchievement({
+      type: 'streak',
+      title: `${streak} day streak!`,
+      description: 'Your consistency is paying off. Keep the momentum going!',
+    })
   }
 
   const awardXp = (amount: number) => {
@@ -170,25 +196,50 @@ export const useGamification = (): UseGamificationResult => {
     void requestSync()
   }
 
-  const incrementStreak = () => {
-    const updatedProfile = updateProfile((profile) => ({
-      ...profile,
-      streak: profile.streak + 1,
+  /**
+   * Records a fasting outcome in the local streak history.
+   *
+   * The entry is persisted locally and marked for synchronization
+   * with the cloud.
+   *
+   * @param params - The fasting outcome to record.
+   */
+  const recordStreakOutcome = async ({
+    date,
+    status,
+  }: IncrementStreakParams) => {
+    const newStreakHistoryItem: StreakHistoryItem = {
+      id: uuidv4(),
+      date,
+      status,
       needsSync: true,
-    }))
-
-    const nextStreak = updatedProfile.streak
-    setStreak(nextStreak)
-
-    if (shouldCelebrateStreak(nextStreak)) {
-      queueAchievement({
-        type: 'streak',
-        title: `${nextStreak} day streak!`,
-        description: 'Your consistency is paying off. Keep the momentum going!',
-      })
     }
 
-    void requestSync()
+    let prevHistory: StreakHistoryItem[] = []
+
+    setStreakHistory((prev) => {
+      if (!prev) return prev
+
+      prevHistory = prev
+      return [...prev, newStreakHistoryItem]
+    })
+
+    const { currentStreak } = getStreakCounters([
+      ...(streakHistory ?? []),
+      newStreakHistoryItem,
+    ])
+
+    if (shouldCelebrateStreak(currentStreak)) {
+      celebrateStreak(currentStreak)
+    }
+
+    try {
+      await indexedDb.addStreakHistoryItem(newStreakHistoryItem)
+      void requestSync()
+    } catch (error) {
+      setStreakHistory(prevHistory)
+      throw Error('Failed to update the streak history', { cause: error })
+    }
   }
 
   const resetStreak = () => {
@@ -198,8 +249,13 @@ export const useGamification = (): UseGamificationResult => {
       needsSync: true,
     }))
 
-    setStreak(updatedProfile.streak)
+    // setStreak(updatedProfile.streak)
 
+    void requestSync()
+  }
+
+  const resetStreakHistory = () => {
+    setStreakHistory([])
     void requestSync()
   }
 
@@ -207,17 +263,25 @@ export const useGamification = (): UseGamificationResult => {
     const profile = getProfile()
 
     setXp(profile.xp)
-    setStreak(profile.streak)
     setAnchors(profile.anchors)
+  }
+
+  const hydrateStreakHistory = async () => {
+    const streakHistory = await indexedDb.getStreakHistory()
+    setStreakHistory(streakHistory)
   }
 
   useEffect(() => {
     const hydrate = async () => {
       try {
         hydrateProfile()
+        hydrateStreakHistory()
 
         await requestSync()
+
+        // hydrate again should any changes be downloaded on sync
         hydrateProfile()
+        hydrateStreakHistory()
       } finally {
         setIsLoading(false)
       }
@@ -229,6 +293,8 @@ export const useGamification = (): UseGamificationResult => {
   useEffect(() => {
     const listener = () => {
       hydrateProfile()
+      // ! confused. Should the line below be here?
+      hydrateStreakHistory()
     }
 
     const unsubscribe = subscribeToSync(listener)
@@ -238,15 +304,15 @@ export const useGamification = (): UseGamificationResult => {
 
   return {
     xp,
-    streak,
+    streak: 0,
     anchors,
     awardXp,
     isLoading,
     awardAnchor,
     spendAnchor,
     resetStreak,
-    incrementStreak,
     dismissAchievement,
+    recordStreakOutcome,
     currentAchievement: achievements[0] ?? null,
   }
 }

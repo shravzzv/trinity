@@ -10,6 +10,7 @@ import ActiveFastingTimer from './active-fasting-timer'
 import InactiveFastingTimer from './inactive-fasting-timer'
 import { type UseFastingResult } from '@/hooks/use-fasting'
 import FastingTimerSkeleton from './skeletons/fasting-timer-skeleton'
+import { IncrementStreakParams } from '@/types/gamification'
 
 interface FastingTimerProps {
   fasts: Fast[]
@@ -19,7 +20,6 @@ interface FastingTimerProps {
   resetStreak: () => void
   awardAnchor: () => void
   spendAnchor: () => void
-  incrementStreak: () => void
   planId: FastingPlanId | null
   session: FastingSession | null
   startAnchoredSession: () => void
@@ -31,6 +31,7 @@ interface FastingTimerProps {
   preferredFastStartTime: PreferredFastStartTime | null
   setShowSuccessfulFastDialog: (value: boolean) => void
   updateSessionStartedAt: (updatedStartedAt: Date) => void
+  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
 }
 
 export default function FastingTimer({

@@ -70,3 +70,14 @@ export interface AccordionInfo {
   trigger: string
   content: string
 }
+
+/**
+ * Params required to record a streak outcome.
+ */
+export interface IncrementStreakParams {
+  /** Timestamp when the fasting session ended. */
+  date: Date
+
+  /** Outcome of the fasting session. */
+  status: StreakStatus
+}

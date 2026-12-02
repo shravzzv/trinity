@@ -27,6 +27,7 @@ import { xpRewards } from '@/constants/gamification'
 import { SUCCESSFUL_FAST_STARTED_AT } from '@/constants/storage-keys'
 import SuccessfulFastDialog from './successful-fast-dialog'
 import SessionChangeConfirmationDialog from './session-change-confirmation-dialog'
+import { IncrementStreakParams } from '@/types/gamification'
 
 interface ConfirmationSnapshot {
   isFasting: boolean
@@ -44,7 +45,6 @@ interface ActiveFastingTimerProps {
   awardAnchor: () => void
   spendAnchor: () => void
   resetStreak: () => void
-  incrementStreak: () => void
   startAnchoredSession: () => void
   awardXp: (amount: number) => void
   showSuccessfulFastDialog: boolean
@@ -52,6 +52,7 @@ interface ActiveFastingTimerProps {
   startFasting: (startedAt?: Date) => Promise<void>
   setShowSuccessfulFastDialog: (value: boolean) => void
   updateSessionStartedAt: (updatedStartedAt: Date) => void
+  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
 }
 
 export default function ActiveFastingTimer({
@@ -65,7 +66,7 @@ export default function ActiveFastingTimer({
   awardAnchor,
   spendAnchor,
   startFasting,
-  incrementStreak,
+  recordStreakOutcome,
   startAnchoredSession,
   updateSessionStartedAt,
   showSuccessfulFastDialog,
@@ -98,6 +99,7 @@ export default function ActiveFastingTimer({
 
   const shouldIncrementStreak =
     (isFasting && hasExceededSessionLength) || isAnchored
+
   const shouldResetStreak = isFasting && !shouldIncrementStreak
 
   const handleSessionChange = async () => {
@@ -106,16 +108,19 @@ export default function ActiveFastingTimer({
         await startFasting(selectedEndedAt)
 
         awardXp(xpRewards.completedAnchoredFast)
+        recordStreakOutcome({ date: selectedEndedAt!, status: 'anchored' })
         toast.success('Fasting session started')
       } else if (isFasting) {
         if (hasExceededSessionLength) {
-          awardXp(xpRewards.completedFast)
-
           localStorage.setItem(SUCCESSFUL_FAST_STARTED_AT, startedAt)
           setShowSuccessfulFastDialog(true)
+
+          awardXp(xpRewards.completedFast)
+          recordStreakOutcome({ date: selectedEndedAt!, status: 'completed' })
         } else {
-          awardXp(xpRewards.missedFast)
           toast.success('Fast ended')
+          awardXp(xpRewards.missedFast)
+          recordStreakOutcome({ date: selectedEndedAt!, status: 'missed' })
         }
 
         await endFasting(selectedEndedAt)
@@ -124,12 +129,8 @@ export default function ActiveFastingTimer({
         toast.success('Fast started')
       }
 
-      if (shouldIncrementStreak) {
-        incrementStreak()
-
-        const nextStreak = streak + 1
-        if (shouldAwardAnchor(nextStreak)) awardAnchor()
-      }
+      const nextStreak = streak + 1
+      if (shouldAwardAnchor(nextStreak)) awardAnchor()
 
       if (shouldResetStreak) resetStreak()
     } catch (error) {
