@@ -1,4 +1,8 @@
-import type { AccordionInfo, LevelDefinition } from '@/types/gamification'
+import type {
+  AccordionInfo,
+  LevelDefinition,
+  StreakStatus,
+} from '@/types/gamification'
 
 export const anchorsAccordionInfo: AccordionInfo[] = [
   {
@@ -80,3 +84,21 @@ export const xpRewards = {
 export const ANCHOR_STREAK_REQUIREMENT = 6
 
 export const INITIAL_ANCHORS = 0
+
+/**
+ * Defines the relative priority of streak statuses for the
+ * streak calendar display.
+ *
+ * When multiple fasting outcomes occur on the same calendar day,
+ * the status with the highest priority determines the day's
+ * displayed status.
+ *
+ * Higher numeric values indicate higher priority. Successful fasts
+ * take precedence over anchored fasts, which take precedence over
+ * missed fasts.
+ */
+export const STREAK_STATUS_PRIORITY: Readonly<Record<StreakStatus, number>> = {
+  missed: 0,
+  anchored: 1,
+  completed: 2,
+}

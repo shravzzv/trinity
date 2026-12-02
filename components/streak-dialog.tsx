@@ -88,12 +88,12 @@ export default function StreakDialog({
               onSelect={() => {}}
               showOutsideDays={false}
               modifiers={{ missed, anchored, completed }}
+              modifiersClassNames={streakCalendarStyles}
               classNames={{
                 today: 'ring-2 ring-primary border-transparent',
                 day_button:
-                  'h-8 w-8 rounded-lg font-medium transition-colors rounded-full hover:bg-transparent',
+                  'h-8 w-8 rounded-lg font-medium transition-colors rounded-full hover:bg-transparent cursor-not-allowed',
               }}
-              modifiersClassNames={streakCalendarStyles}
               footer={<StreakCalendarLegend />}
             />
           </CardContent>

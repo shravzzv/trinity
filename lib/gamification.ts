@@ -21,8 +21,13 @@
  * independently of the user interface.
  */
 
+import { format } from 'date-fns'
 import { fastingPlans } from '@/constants/fasting-plans'
-import { ANCHOR_STREAK_REQUIREMENT, levels } from '@/constants/gamification'
+import {
+  ANCHOR_STREAK_REQUIREMENT,
+  levels,
+  STREAK_STATUS_PRIORITY,
+} from '@/constants/gamification'
 import type { Fast, FastingPlanId } from '@/types/fasting'
 import type {
   StreakCalendarDates,
@@ -285,40 +290,43 @@ export const getStreakCounters = (
 }
 
 /**
- * Groups streak history dates by their recorded outcome for calendar display.
+ * Groups streak history dates by their effective daily outcome
+ * for calendar display.
  *
- * Each date is included in the group corresponding to its fasting outcome.
- * Multiple outcomes on the same date may therefore produce duplicate dates.
+ * Each calendar day is represented at most once. When multiple
+ * fasting outcomes occur on the same day, the highest-priority
+ * outcome is used: completed > anchored > missed.
  *
  * @param streakHistory - The recorded streak outcomes.
- * @return The dates grouped by outcome.
+ * @return The calendar dates grouped by their effective daily outcome.
  */
 export const getStreakCalendarDates = (
   streakHistory: StreakHistoryItem[],
 ): StreakCalendarDates => {
-  const missed: Date[] = []
-  const anchored: Date[] = []
-  const completed: Date[] = []
+  const datesByDay = new Map<string, StreakHistoryItem>()
 
-  const streakHistoryAsc = streakHistory
-    .slice()
-    .sort((a, b) => a.date.getTime() - b.date.getTime())
+  for (const item of streakHistory) {
+    const day = format(item.date, 'yyyy-MM-dd')
+    const existing = datesByDay.get(day)
 
-  for (const item of streakHistoryAsc) {
-    switch (item.status) {
-      case 'completed':
-        completed.push(item.date)
-        break
-
-      case 'missed':
-        missed.push(item.date)
-        break
-
-      case 'anchored':
-        anchored.push(item.date)
-        break
+    if (
+      !existing ||
+      STREAK_STATUS_PRIORITY[item.status] >
+        STREAK_STATUS_PRIORITY[existing.status]
+    ) {
+      datesByDay.set(day, item)
     }
   }
 
-  return { missed, anchored, completed }
+  const calendarDates: StreakCalendarDates = {
+    missed: [],
+    anchored: [],
+    completed: [],
+  }
+
+  for (const item of datesByDay.values()) {
+    calendarDates[item.status].push(item.date)
+  }
+
+  return calendarDates
 }
