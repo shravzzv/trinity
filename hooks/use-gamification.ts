@@ -100,7 +100,7 @@ interface UseGamificationResult {
    * Clears the user's streak history, resetting the derived streak counters
    * and streak calendar.
    */
-  resetStreakHistory: () => void
+  resetStreakHistory: () => Promise<void>
 }
 
 /**
@@ -236,20 +236,20 @@ export const useGamification = (): UseGamificationResult => {
       newStreakHistoryItem,
     ])
 
-    if (shouldCelebrateStreak(currentStreak)) {
-      celebrateStreak(currentStreak)
-    }
-
-    if (shouldAwardAnchor(currentStreak)) {
-      awardAnchor()
-    }
-
     try {
       await indexedDb.addStreakHistoryItem(newStreakHistoryItem)
       void requestSync()
     } catch (error) {
       setStreakHistory(prevHistory)
       throw Error('Failed to update the streak history', { cause: error })
+    }
+
+    if (shouldCelebrateStreak(currentStreak)) {
+      celebrateStreak(currentStreak)
+    }
+
+    if (shouldAwardAnchor(currentStreak)) {
+      awardAnchor()
     }
   }
 
