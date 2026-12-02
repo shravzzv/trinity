@@ -463,7 +463,7 @@ const toDeletionRow = (
 const toProfile = (row: Tables<'profiles'>): Profile => {
   return {
     xp: row.xp,
-    streak: row.streak,
+    longestStreak: row.longest_streak,
     anchors: row.anchors,
 
     fastingPlanId: row.fasting_plan_id,
@@ -501,8 +501,8 @@ const toProfileRow = (
   target_weight_kg: profile.targetWeightKg,
 
   xp: profile.xp,
-  streak: profile.streak,
   anchors: profile.anchors,
+  longest_streak: profile.longestStreak,
 
   last_synced_at: profile.lastSyncedAt,
 })
