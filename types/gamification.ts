@@ -72,9 +72,10 @@ export interface AccordionInfo {
 }
 
 /**
- * Params required to record a streak outcome.
+ * Represents the information required to record a fasting outcome
+ * in the streak history.
  */
-export interface IncrementStreakParams {
+export interface RecordStreakOutcomeParams {
   /** Timestamp when the fasting session ended. */
   date: Date
 

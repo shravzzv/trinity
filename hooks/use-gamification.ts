@@ -9,13 +9,14 @@ import { INITIAL_ANCHORS } from '@/constants/gamification'
 import {
   getLevelForXp,
   getStreakCounters,
+  shouldAwardAnchor,
   shouldCelebrateStreak,
 } from '@/lib/gamification'
 import { getProfile, updateProfile } from '@/lib/profile'
 import { requestSync, subscribeToSync } from '@/lib/sync'
 import type {
   Achievement,
-  IncrementStreakParams,
+  RecordStreakOutcomeParams,
   StreakHistoryItem,
 } from '@/types/gamification'
 import { useEffect, useState } from 'react'
@@ -33,11 +34,6 @@ interface UseGamificationResult {
    * The user's total experience points.
    */
   xp: number
-
-  /**
-   * The user's current consecutive streak.
-   */
-  streak: number
 
   /**
    * The number of unused Anchors available.
@@ -83,13 +79,26 @@ interface UseGamificationResult {
   dismissAchievement: () => void
 
   /**
+   * The authoritative history of recorded fasting outcomes.
    *
-   * @param outcome
+   * Used to derive the current streak, longest streak, and streak calendar.
    */
-  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
+  streakHistory: StreakHistoryItem[]
 
   /**
+   * Records a fasting outcome in the streak history.
    *
+   * The new entry is persisted locally and queued for synchronization
+   * with the cloud.
+   *
+   * @param outcome - The fasting outcome to record.
+   * @throws If the outcome cannot be persisted locally.
+   */
+  recordStreakOutcome: (outcome: RecordStreakOutcomeParams) => Promise<void>
+
+  /**
+   * Clears the user's streak history, resetting the derived streak counters
+   * and streak calendar.
    */
   resetStreakHistory: () => void
 }
@@ -111,9 +120,7 @@ export const useGamification = (): UseGamificationResult => {
   const [isLoading, setIsLoading] = useState(true)
   const [anchors, setAnchors] = useState(INITIAL_ANCHORS)
   const [achievements, setAchievements] = useState<Achievement[]>([])
-  const [streakHistory, setStreakHistory] = useState<
-    StreakHistoryItem[] | null
-  >(null)
+  const [streakHistory, setStreakHistory] = useState<StreakHistoryItem[]>([])
 
   const queueAchievement = (achievement: Achievement) => {
     setAchievements((prev) => [...prev, achievement])
@@ -207,7 +214,7 @@ export const useGamification = (): UseGamificationResult => {
   const recordStreakOutcome = async ({
     date,
     status,
-  }: IncrementStreakParams) => {
+  }: RecordStreakOutcomeParams) => {
     const newStreakHistoryItem: StreakHistoryItem = {
       id: uuidv4(),
       date,
@@ -231,6 +238,10 @@ export const useGamification = (): UseGamificationResult => {
 
     if (shouldCelebrateStreak(currentStreak)) {
       celebrateStreak(currentStreak)
+    }
+
+    if (shouldAwardAnchor(currentStreak)) {
+      awardAnchor()
     }
 
     try {
@@ -304,12 +315,12 @@ export const useGamification = (): UseGamificationResult => {
 
   return {
     xp,
-    streak: 0,
     anchors,
     awardXp,
     isLoading,
     awardAnchor,
     spendAnchor,
+    streakHistory,
     dismissAchievement,
     resetStreakHistory,
     recordStreakOutcome,

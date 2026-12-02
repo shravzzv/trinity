@@ -43,11 +43,11 @@ export default function Page() {
 
   const {
     xp,
-    streak,
     anchors,
     awardXp,
     awardAnchor,
     spendAnchor,
+    streakHistory,
     currentAchievement,
     dismissAchievement,
     recordStreakOutcome,
@@ -73,15 +73,14 @@ export default function Page() {
           <ProgressCard
             xp={xp}
             fasts={fasts}
-            streak={streak}
             anchors={anchors}
+            streakHistory={streakHistory}
             isLoading={isGamificationLoading}
           />
 
           <FastingTimer
             fasts={fasts}
             planId={planId}
-            streak={streak}
             anchors={anchors}
             session={session}
             awardXp={awardXp}

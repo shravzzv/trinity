@@ -14,10 +14,9 @@ import { Calendar } from '@/components/ui/calendar'
 import { Card, CardContent } from './ui/card'
 import { Separator } from './ui/separator'
 import { Badge } from './ui/badge'
-import type { StreakStatus } from '@/types/gamification'
+import type { StreakHistoryItem, StreakStatus } from '@/types/gamification'
 import { cn } from '@/lib/utils'
-import type { Fast } from '@/types/fasting'
-import { getLongestStreak, getStreakCalendarDays } from '@/lib/gamification'
+import { getStreakCalendarDates } from '@/lib/gamification'
 
 const streakCalendarStyles = {
   completed:
@@ -40,15 +39,18 @@ const streakLegend = [
 }[]
 
 interface StreakDialogProps {
-  fasts: Fast[]
-  streak: number
+  currentStreak: number
+  longestStreak: number
+  streakHistory: StreakHistoryItem[]
 }
 
-export default function StreakDialog({ fasts, streak }: StreakDialogProps) {
-  const { completed, missed, anchored } = getStreakCalendarDays(fasts)
+export default function StreakDialog({
+  currentStreak,
+  longestStreak,
+  streakHistory,
+}: StreakDialogProps) {
+  const { completed, missed, anchored } = getStreakCalendarDates(streakHistory)
 
-  const currentStreak = streak
-  const longestStreak = getLongestStreak(fasts)
   const isCurrentStreakPersonalBest =
     currentStreak > 0 && currentStreak === longestStreak
 

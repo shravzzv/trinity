@@ -14,7 +14,6 @@ import { IncrementStreakParams } from '@/types/gamification'
 
 interface FastingTimerProps {
   fasts: Fast[]
-  streak: number
   anchors: number
   isLoading: boolean
   awardAnchor: () => void

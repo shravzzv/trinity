@@ -22,12 +22,11 @@ import { getActiveSessionStatistics } from '@/lib/fasting'
 import { Badge } from './ui/badge'
 import AnchorConfirmationDialog from './anchor-confirmation-dialog'
 import { cn } from '@/lib/utils'
-import { shouldAwardAnchor } from '@/lib/gamification'
 import { xpRewards } from '@/constants/gamification'
 import { SUCCESSFUL_FAST_STARTED_AT } from '@/constants/storage-keys'
 import SuccessfulFastDialog from './successful-fast-dialog'
 import SessionChangeConfirmationDialog from './session-change-confirmation-dialog'
-import { IncrementStreakParams } from '@/types/gamification'
+import type { RecordStreakOutcomeParams } from '@/types/gamification'
 
 interface ConfirmationSnapshot {
   isFasting: boolean
@@ -38,7 +37,6 @@ interface ConfirmationSnapshot {
 
 interface ActiveFastingTimerProps {
   fasts: Fast[]
-  streak: number
   anchors: number
   planId: FastingPlanId
   session: FastingSession
@@ -51,17 +49,15 @@ interface ActiveFastingTimerProps {
   startFasting: (startedAt?: Date) => Promise<void>
   setShowSuccessfulFastDialog: (value: boolean) => void
   updateSessionStartedAt: (updatedStartedAt: Date) => void
-  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
+  recordStreakOutcome: (outcome: RecordStreakOutcomeParams) => Promise<void>
 }
 
 export default function ActiveFastingTimer({
   fasts,
   planId,
-  streak,
   anchors,
   awardXp,
   endFasting,
-  awardAnchor,
   spendAnchor,
   startFasting,
   recordStreakOutcome,
@@ -96,12 +92,14 @@ export default function ActiveFastingTimer({
   })
 
   const handleSessionChange = async () => {
+    const effectiveEndedAt = selectedEndedAt ?? new Date()
+
     try {
       if (isAnchored) {
-        await startFasting(selectedEndedAt)
+        await startFasting(effectiveEndedAt)
 
         awardXp(xpRewards.completedAnchoredFast)
-        recordStreakOutcome({ date: selectedEndedAt!, status: 'anchored' })
+        recordStreakOutcome({ date: effectiveEndedAt, status: 'anchored' })
 
         toast.success('Fasting session started')
       } else if (isFasting) {
@@ -110,22 +108,19 @@ export default function ActiveFastingTimer({
           setShowSuccessfulFastDialog(true)
 
           awardXp(xpRewards.completedFast)
-          recordStreakOutcome({ date: selectedEndedAt!, status: 'completed' })
+          recordStreakOutcome({ date: effectiveEndedAt, status: 'completed' })
         } else {
           awardXp(xpRewards.missedFast)
-          recordStreakOutcome({ date: selectedEndedAt!, status: 'missed' })
+          recordStreakOutcome({ date: effectiveEndedAt, status: 'missed' })
 
           toast.success('Fast ended')
         }
 
-        await endFasting(selectedEndedAt)
+        await endFasting(effectiveEndedAt)
       } else {
-        await startFasting(selectedEndedAt)
+        await startFasting(effectiveEndedAt)
         toast.success('Fast started')
       }
-
-      const nextStreak = streak + 1
-      if (shouldAwardAnchor(nextStreak)) awardAnchor()
     } catch (error) {
       if (error instanceof Error) toast.error(error.message)
     }

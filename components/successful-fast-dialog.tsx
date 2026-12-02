@@ -16,6 +16,7 @@ import { useFastingContext } from '@/providers/fasting-provider'
 import { xpRewards } from '@/constants/gamification'
 import NumberFlow, { NumberFlowGroup } from '@number-flow/react'
 import { SUCCESSFUL_FAST_STARTED_AT } from '@/constants/storage-keys'
+import { getStreakCounters } from '@/lib/gamification'
 
 const MotionCard = motion.create(Card)
 const MotionDialogTitle = motion.create(DialogTitle)
@@ -51,8 +52,10 @@ export default function SuccessfulFastDialog({
   open,
   onOpenChange,
 }: SuccessfulFastDialogProps) {
-  const { streak } = useGamificationContext()
   const { session } = useFastingContext()
+
+  const { streakHistory } = useGamificationContext()
+  const { currentStreak: streak } = getStreakCounters(streakHistory)
 
   const [xpLocal, setxpLocal] = useState(0)
   const [fastHours, setFastHours] = useState(0)
