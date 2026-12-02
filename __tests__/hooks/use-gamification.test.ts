@@ -1,10 +1,17 @@
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { useGamification } from '@/hooks/use-gamification'
 import { INITIAL_ANCHORS } from '@/constants/gamification'
+import * as indexedDb from '@/lib/indexed-db'
 
 jest.mock('@/lib/sync', () => ({
   requestSync: jest.fn().mockResolvedValue(undefined),
-  subscribeToSync: jest.fn(),
+  subscribeToSync: jest.fn().mockReturnValue(jest.fn()),
+}))
+
+jest.mock('@/lib/indexed-db', () => ({
+  getStreakHistory: jest.fn().mockResolvedValue([]),
+  addStreakHistoryItem: jest.fn().mockResolvedValue(undefined),
+  emptyStreakHistory: jest.fn().mockResolvedValue(undefined),
 }))
 
 describe('useGamification', () => {
@@ -13,6 +20,8 @@ describe('useGamification', () => {
   beforeEach(() => {
     localStorage.clear()
     jest.restoreAllMocks()
+    jest.clearAllMocks()
+
     consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -29,7 +38,7 @@ describe('useGamification', () => {
       })
 
       expect(result.current.xp).toBe(0)
-      expect(result.current.streak).toBe(0)
+      expect(result.current.streakHistory).toEqual([])
       expect(result.current.anchors).toBe(INITIAL_ANCHORS)
     })
   })
@@ -62,30 +71,107 @@ describe('useGamification', () => {
   })
 
   describe('streak', () => {
-    it('increments the streak', async () => {
+    it('records a streak outcome', async () => {
       const { result } = renderHook(() => useGamification())
 
       await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-      act(() => {
-        result.current.incrementStreak()
+      const date = new Date('2026-11-11T10:00:00.000Z')
+
+      await act(async () => {
+        await result.current.recordStreakOutcome({
+          date,
+          status: 'completed',
+        })
       })
 
-      expect(result.current.streak).toBe(1)
+      expect(result.current.streakHistory).toEqual([
+        {
+          id: expect.any(String),
+          date,
+          status: 'completed',
+          needsSync: true,
+        },
+      ])
     })
 
-    it('resets the streak', async () => {
+    it('preserves previously recorded streak outcomes', async () => {
       const { result } = renderHook(() => useGamification())
 
       await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-      act(() => {
-        result.current.incrementStreak()
-        result.current.incrementStreak()
-        result.current.resetStreak()
+      const firstDate = new Date('2026-11-11T10:00:00.000Z')
+      const secondDate = new Date('2026-11-12T10:00:00.000Z')
+
+      await act(async () => {
+        await result.current.recordStreakOutcome({
+          date: firstDate,
+          status: 'completed',
+        })
       })
 
-      expect(result.current.streak).toBe(0)
+      await act(async () => {
+        await result.current.recordStreakOutcome({
+          date: secondDate,
+          status: 'missed',
+        })
+      })
+
+      expect(result.current.streakHistory).toEqual([
+        {
+          id: expect.any(String),
+          date: firstDate,
+          status: 'completed',
+          needsSync: true,
+        },
+        {
+          id: expect.any(String),
+          date: secondDate,
+          status: 'missed',
+          needsSync: true,
+        },
+      ])
+    })
+
+    it('persists recorded streak outcomes locally', async () => {
+      const { result } = renderHook(() => useGamification())
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      await act(async () => {
+        await result.current.recordStreakOutcome({
+          date: new Date('2026-11-11T10:00:00.000Z'),
+          status: 'completed',
+        })
+      })
+
+      expect(indexedDb.addStreakHistoryItem).toHaveBeenCalledWith(
+        result.current.streakHistory[0],
+      )
+    })
+
+    it('resets the streak history', async () => {
+      const { result } = renderHook(() => useGamification())
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      await act(async () => {
+        await result.current.recordStreakOutcome({
+          date: new Date('2026-11-11T10:00:00.000Z'),
+          status: 'completed',
+        })
+      })
+
+      expect(result.current.streakHistory).toHaveLength(1)
+
+      await act(async () => {
+        await result.current.resetStreakHistory({
+          preserveLongestStreak: false,
+        })
+      })
+
+      expect(result.current.streakHistory).toEqual([])
+      expect(indexedDb.emptyStreakHistory).toHaveBeenCalled()
     })
   })
 
@@ -165,32 +251,24 @@ describe('useGamification', () => {
       expect(result.current.currentAchievement).toBeNull()
     })
 
-    it('queues an Anchor achievement', async () => {
+    it('queues a streak achievement when reaching a streak milestone', async () => {
       const { result } = renderHook(() => useGamification())
 
       await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-      act(() => {
-        result.current.awardAnchor()
-      })
+      for (let i = 0; i < 7; i++) {
+        await act(async () => {
+          await result.current.recordStreakOutcome({
+            date: new Date(2026, 10, i + 1, 10),
+            status: 'completed',
+          })
+        })
+      }
 
-      expect(result.current.currentAchievement).toEqual({
-        type: 'anchor',
-        title: 'Anchor earned!',
-        description:
-          'Congratulations, you earned an Anchor by maintaining your fasting streak!',
-      })
-    })
-
-    it('queues a streak achievement at a milestone', async () => {
-      const { result } = renderHook(() => useGamification())
-
-      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      expect(result.current.currentAchievement?.type).toBe('anchor')
 
       act(() => {
-        for (let i = 0; i < 7; i++) {
-          result.current.incrementStreak()
-        }
+        result.current.dismissAchievement()
       })
 
       expect(result.current.currentAchievement).toEqual({
@@ -200,18 +278,62 @@ describe('useGamification', () => {
       })
     })
 
-    it('does not queue a streak achievement before a milestone', async () => {
+    it('does not queue a streak achievement before reaching a milestone', async () => {
       const { result } = renderHook(() => useGamification())
 
       await waitFor(() => expect(result.current.isLoading).toBe(false))
 
-      act(() => {
-        for (let i = 0; i < 6; i++) {
-          result.current.incrementStreak()
-        }
-      })
+      for (let i = 0; i < 5; i++) {
+        await act(async () => {
+          await result.current.recordStreakOutcome({
+            date: new Date(2026, 10, i + 1, 10),
+            status: 'completed',
+          })
+        })
+      }
 
       expect(result.current.currentAchievement).toBeNull()
+    })
+
+    it('awards an Anchor when reaching an Anchor reward milestone', async () => {
+      const { result } = renderHook(() => useGamification())
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await result.current.recordStreakOutcome({
+            date: new Date(2026, 10, i + 1, 10),
+            status: 'completed',
+          })
+        })
+      }
+
+      expect(result.current.anchors).toBe(INITIAL_ANCHORS + 1)
+
+      expect(result.current.currentAchievement).toEqual({
+        type: 'anchor',
+        title: 'Anchor earned!',
+        description:
+          'Congratulations, you earned an Anchor by maintaining your fasting streak!',
+      })
+    })
+
+    it('does not award an Anchor before reaching a reward milestone', async () => {
+      const { result } = renderHook(() => useGamification())
+
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      for (let i = 0; i < 5; i++) {
+        await act(async () => {
+          await result.current.recordStreakOutcome({
+            date: new Date(2026, 10, i + 1, 10),
+            status: 'completed',
+          })
+        })
+      }
+
+      expect(result.current.anchors).toBe(INITIAL_ANCHORS)
     })
 
     it('dismisses the current achievement', async () => {

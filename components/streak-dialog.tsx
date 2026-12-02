@@ -14,10 +14,10 @@ import { Calendar } from '@/components/ui/calendar'
 import { Card, CardContent } from './ui/card'
 import { Separator } from './ui/separator'
 import { Badge } from './ui/badge'
-import type { StreakStatus } from '@/types/gamification'
+import type { StreakHistoryItem, StreakStatus } from '@/types/gamification'
 import { cn } from '@/lib/utils'
-import type { Fast } from '@/types/fasting'
-import { getLongestStreak, getStreakCalendarDays } from '@/lib/gamification'
+import { getStreakCalendarDates } from '@/lib/gamification'
+import { useGamificationContext } from '@/providers/gamification-provider'
 
 const streakCalendarStyles = {
   completed:
@@ -40,15 +40,17 @@ const streakLegend = [
 }[]
 
 interface StreakDialogProps {
-  fasts: Fast[]
-  streak: number
+  currentStreak: number
+  streakHistory: StreakHistoryItem[]
 }
 
-export default function StreakDialog({ fasts, streak }: StreakDialogProps) {
-  const { completed, missed, anchored } = getStreakCalendarDays(fasts)
+export default function StreakDialog({
+  currentStreak,
+  streakHistory,
+}: StreakDialogProps) {
+  const { completed, missed, anchored } = getStreakCalendarDates(streakHistory)
+  const { longestStreak } = useGamificationContext()
 
-  const currentStreak = streak
-  const longestStreak = getLongestStreak(fasts)
   const isCurrentStreakPersonalBest =
     currentStreak > 0 && currentStreak === longestStreak
 
@@ -86,12 +88,12 @@ export default function StreakDialog({ fasts, streak }: StreakDialogProps) {
               onSelect={() => {}}
               showOutsideDays={false}
               modifiers={{ missed, anchored, completed }}
+              modifiersClassNames={streakCalendarStyles}
               classNames={{
                 today: 'ring-2 ring-primary border-transparent',
                 day_button:
-                  'h-8 w-8 rounded-lg font-medium transition-colors rounded-full hover:bg-transparent',
+                  'h-8 w-8 rounded-lg font-medium transition-colors rounded-full hover:bg-transparent cursor-not-allowed',
               }}
-              modifiersClassNames={streakCalendarStyles}
               footer={<StreakCalendarLegend />}
             />
           </CardContent>

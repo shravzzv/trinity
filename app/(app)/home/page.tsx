@@ -1,3 +1,8 @@
+/**
+ * @fileoverview The home page of the app.
+ * Is accessible with or without authentication.
+ */
+
 'use client'
 
 import FastingStatistics from '@/components/fasting-statistics'
@@ -38,15 +43,14 @@ export default function Page() {
 
   const {
     xp,
-    streak,
     anchors,
     awardXp,
     awardAnchor,
     spendAnchor,
-    resetStreak,
-    incrementStreak,
+    streakHistory,
     currentAchievement,
     dismissAchievement,
+    recordStreakOutcome,
     isLoading: isGamificationLoading,
   } = useGamificationContext()
 
@@ -69,26 +73,24 @@ export default function Page() {
           <ProgressCard
             xp={xp}
             fasts={fasts}
-            streak={streak}
             anchors={anchors}
+            streakHistory={streakHistory}
             isLoading={isGamificationLoading}
           />
 
           <FastingTimer
             fasts={fasts}
             planId={planId}
-            streak={streak}
             anchors={anchors}
             session={session}
             awardXp={awardXp}
             endFasting={endFasting}
-            resetStreak={resetStreak}
             awardAnchor={awardAnchor}
             spendAnchor={spendAnchor}
             startFasting={startFasting}
             updatePlanId={updatePlanId}
-            incrementStreak={incrementStreak}
             isLoading={isFastingStateLoading}
+            recordStreakOutcome={recordStreakOutcome}
             startAnchoredSession={startAnchoredSession}
             updateSessionStartedAt={updateSessionStartedAt}
             preferredFastStartTime={preferredFastStartTime}

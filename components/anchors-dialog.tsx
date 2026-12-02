@@ -24,13 +24,17 @@ import {
 import { Card, CardContent } from './ui/card'
 
 interface AnchorsDialogProps {
-  streak: number
+  currentStreak: number
   anchors: number
 }
 
-export default function AnchorsDialog({ anchors, streak }: AnchorsDialogProps) {
+export default function AnchorsDialog({
+  anchors,
+  currentStreak,
+}: AnchorsDialogProps) {
   const anchorsAvailable = anchors
-  const fastsCompletedTowardsNextAnchor = streak % ANCHOR_STREAK_REQUIREMENT
+  const fastsCompletedTowardsNextAnchor =
+    currentStreak % ANCHOR_STREAK_REQUIREMENT
   const progress =
     (fastsCompletedTowardsNextAnchor / ANCHOR_STREAK_REQUIREMENT) * 100
 

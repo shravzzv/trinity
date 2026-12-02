@@ -1,5 +1,5 @@
 /**
- * Gamification domain utilities.
+ * @fileoverview Gamification domain utilities.
  *
  * This module contains business logic and calculations related to
  * Trinity's gamification systems. Functions in this file may depend
@@ -21,10 +21,19 @@
  * independently of the user interface.
  */
 
+import { format } from 'date-fns'
 import { fastingPlans } from '@/constants/fasting-plans'
-import { ANCHOR_STREAK_REQUIREMENT, levels } from '@/constants/gamification'
+import {
+  ANCHOR_STREAK_REQUIREMENT,
+  levels,
+  STREAK_STATUS_PRIORITY,
+} from '@/constants/gamification'
 import type { Fast, FastingPlanId } from '@/types/fasting'
-import type { StreakStatus } from '@/types/gamification'
+import type {
+  StreakCalendarDates,
+  StreakHistoryItem,
+  StreakStatus,
+} from '@/types/gamification'
 
 /**
  * Returns the streak outcome for a completed fasting session.
@@ -114,47 +123,6 @@ export const getStreakStatusChartColor = (
 
     case 'anchored':
       return 'var(--anchor)'
-  }
-}
-
-/**
- * Groups completed fasts into calendar modifier arrays based on their
- * streak outcome.
- *
- * Each returned array contains the calendar day on which the fast
- * started. These arrays are intended to be passed directly to the
- * `modifiers` prop of the streak calendar.
- *
- * @param fasts The fasting history to group.
- * @returns Calendar day arrays for completed, missed, and anchored fasts.
- */
-export const getStreakCalendarDays = (fasts: Fast[]) => {
-  const missed: Date[] = []
-  const anchored: Date[] = []
-  const completed: Date[] = []
-
-  for (const fast of fasts) {
-    const day = new Date(fast.endedAt)
-
-    switch (fast.streakStatus) {
-      case 'completed':
-        completed.push(day)
-        break
-
-      case 'missed':
-        missed.push(day)
-        break
-
-      case 'anchored':
-        anchored.push(day)
-        break
-    }
-  }
-
-  return {
-    missed,
-    anchored,
-    completed,
   }
 }
 
@@ -290,4 +258,74 @@ export const shouldCelebrateStreak = (streak: number): boolean => {
     streak === 50 ||
     (streak >= 100 && streak % 100 === 0)
   )
+}
+
+/**
+ * Calculates the user's current fasting streak from their streak history.
+ *
+ * Completed and anchored outcomes extend the streak, while a missed
+ * outcome resets it.
+ *
+ * @param streakHistory - The recorded fasting outcomes.
+ * @returns The number of consecutive completed or anchored outcomes
+ * since the most recent missed outcome.
+ */
+export const getCurrentStreak = (history: StreakHistoryItem[]): number => {
+  let currentStreak = 0
+
+  const historyAsc = [...history].sort(
+    (a, b) => a.date.getTime() - b.date.getTime(),
+  )
+
+  for (const item of historyAsc) {
+    if (item.status !== 'missed') {
+      currentStreak++
+    } else {
+      currentStreak = 0
+    }
+  }
+
+  return currentStreak
+}
+
+/**
+ * Groups streak history dates by their effective daily outcome
+ * for calendar display.
+ *
+ * Each calendar day is represented at most once. When multiple
+ * fasting outcomes occur on the same day, the highest-priority
+ * outcome is used: completed > anchored > missed.
+ *
+ * @param streakHistory - The recorded streak outcomes.
+ * @return The calendar dates grouped by their effective daily outcome.
+ */
+export const getStreakCalendarDates = (
+  streakHistory: StreakHistoryItem[],
+): StreakCalendarDates => {
+  const datesByDay = new Map<string, StreakHistoryItem>()
+
+  for (const item of streakHistory) {
+    const day = format(item.date, 'yyyy-MM-dd')
+    const existing = datesByDay.get(day)
+
+    if (
+      !existing ||
+      STREAK_STATUS_PRIORITY[item.status] >
+        STREAK_STATUS_PRIORITY[existing.status]
+    ) {
+      datesByDay.set(day, item)
+    }
+  }
+
+  const calendarDates: StreakCalendarDates = {
+    missed: [],
+    anchored: [],
+    completed: [],
+  }
+
+  for (const item of datesByDay.values()) {
+    calendarDates[item.status].push(item.date)
+  }
+
+  return calendarDates
 }

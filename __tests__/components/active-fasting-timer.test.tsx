@@ -1,19 +1,19 @@
 import ActiveFastingTimer from '@/components/active-fasting-timer'
-import { ANCHOR_STREAK_REQUIREMENT, xpRewards } from '@/constants/gamification'
+import { xpRewards } from '@/constants/gamification'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import React from 'react'
 import { toast } from 'sonner'
 
-const mockEndFasting = jest.fn()
-const mockStartFasting = jest.fn()
 const mockUpdateSessionStartedAt = jest.fn()
 const mockAwardAnchor = jest.fn()
 const mockAwardXp = jest.fn()
-const mockIncrementStreak = jest.fn()
-const mockResetStreak = jest.fn()
 const mockSpendAnchor = jest.fn()
 const mockStartAnchoredSession = jest.fn()
+const mockRecordStreakOutcome = jest.fn().mockResolvedValue(undefined)
+const mockSetShowSuccessfulFastDialog = jest.fn()
+const mockEndFasting = jest.fn().mockResolvedValue(undefined)
+const mockStartFasting = jest.fn().mockResolvedValue(undefined)
 
 jest.mock('sonner')
 
@@ -52,7 +52,7 @@ jest.mock('@/components/edit-session-started-at-dialog', () => ({
 
 jest.mock('@/providers/gamification-provider', () => ({
   useGamificationContext: () => ({
-    streak: 0,
+    streakHistory: [],
   }),
 }))
 
@@ -67,7 +67,6 @@ const renderComponent = (
 ) => {
   render(
     <ActiveFastingTimer
-      streak={0}
       anchors={0}
       fasts={[]}
       planId='16:8'
@@ -76,12 +75,11 @@ const renderComponent = (
       updateSessionStartedAt={mockUpdateSessionStartedAt}
       awardAnchor={mockAwardAnchor}
       awardXp={mockAwardXp}
-      incrementStreak={mockIncrementStreak}
-      resetStreak={mockResetStreak}
       spendAnchor={mockSpendAnchor}
+      recordStreakOutcome={mockRecordStreakOutcome}
       startAnchoredSession={mockStartAnchoredSession}
       showSuccessfulFastDialog={false}
-      setShowSuccessfulFastDialog={jest.fn}
+      setShowSuccessfulFastDialog={mockSetShowSuccessfulFastDialog}
       session={{
         status: 'fasting',
         startedAt: new Date().toISOString(),
@@ -101,411 +99,443 @@ const renderComponent = (
 describe('ActiveFastingTimer', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    jest.clearAllTimers()
     jest.useFakeTimers()
+    jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
+    localStorage.clear()
   })
 
   afterEach(() => {
+    jest.clearAllTimers()
     jest.useRealTimers()
   })
 
-  it('renders the title', () => {
-    renderComponent()
+  describe('rendering', () => {
+    it('renders the title', () => {
+      renderComponent()
 
-    expect(screen.getByText('Fasting timer')).toBeInTheDocument()
-  })
-
-  it('renders fasting status', () => {
-    renderComponent()
-
-    expect(screen.getByText(/^Fasting$/)).toBeInTheDocument()
-  })
-
-  it('renders eating status', () => {
-    renderComponent({
-      session: {
-        status: 'eating',
-        startedAt: new Date().toISOString(),
-        isAnchored: false,
-      },
+      expect(screen.getByText('Fasting timer')).toBeInTheDocument()
     })
 
-    expect(screen.getByText(/^Eating$/)).toBeInTheDocument()
-  })
+    it('renders fasting status', () => {
+      renderComponent()
 
-  it('renders countdown timer', () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
-
-    renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      expect(screen.getByText(/^Fasting$/)).toBeInTheDocument()
     })
 
-    expect(screen.getByLabelText('fasting-timer')).toHaveTextContent('16:00:00')
-  })
+    it('renders eating status', () => {
+      renderComponent({
+        session: {
+          status: 'eating',
+          startedAt: new Date().toISOString(),
+          isAnchored: false,
+        },
+      })
 
-  it('updates the countdown timer every second', () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
-
-    renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      expect(screen.getByText(/^Eating$/)).toBeInTheDocument()
     })
 
-    act(() => {
-      jest.advanceTimersByTime(1000)
+    it('renders progress bar', () => {
+      renderComponent()
+
+      expect(screen.getByRole('progressbar')).toBeInTheDocument()
     })
 
-    expect(screen.getByLabelText('fasting-timer')).toHaveTextContent('15:59:59')
+    it('renders end fasting button when fasting', () => {
+      renderComponent()
 
-    act(() => {
-      jest.advanceTimersByTime(1000)
+      expect(
+        screen.getByRole('button', { name: /end fasting/i }),
+      ).toBeInTheDocument()
     })
 
-    expect(screen.getByLabelText('fasting-timer')).toHaveTextContent('15:59:58')
-  })
+    it('renders start fasting button when eating', () => {
+      renderComponent({
+        session: {
+          status: 'eating',
+          startedAt: new Date().toISOString(),
+          isAnchored: false,
+        },
+      })
 
-  it('renders elapsed time', () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-01T13:00:00Z'))
-
-    renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      expect(
+        screen.getByRole('button', { name: /start fasting/i }),
+      ).toBeInTheDocument()
     })
 
-    expect(screen.getByLabelText('elapsed-time')).toHaveTextContent('01:00:00')
-  })
+    it('renders started section', () => {
+      renderComponent()
 
-  it('renders elapsed time correctly when session length has exceeded', () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-02T12:00:00Z'))
-
-    renderComponent({
-      planId: '16:8',
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      expect(screen.getByText('Started')).toBeInTheDocument()
     })
 
-    expect(screen.getByLabelText('elapsed-time')).toHaveTextContent('24:00:00')
-  })
+    it('renders ends section', () => {
+      renderComponent()
 
-  it('renders progress bar', () => {
-    renderComponent()
-
-    expect(screen.getByRole('progressbar')).toBeInTheDocument()
-  })
-
-  it('renders end fasting button when fasting', () => {
-    renderComponent()
-
-    expect(
-      screen.getByRole('button', { name: /end fasting/i }),
-    ).toBeInTheDocument()
-  })
-
-  it('renders start fasting button when eating', () => {
-    renderComponent({
-      session: {
-        status: 'eating',
-        startedAt: new Date().toISOString(),
-        isAnchored: false,
-      },
-    })
-
-    expect(
-      screen.getByRole('button', { name: /start fasting/i }),
-    ).toBeInTheDocument()
-  })
-
-  it('renders started section', () => {
-    renderComponent()
-
-    expect(screen.getByText('Started')).toBeInTheDocument()
-  })
-
-  it('renders ends section', () => {
-    renderComponent()
-
-    expect(screen.getByText('Ends')).toBeInTheDocument()
-  })
-
-  it('shows goal reached label when session duration has been exceeded', () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
-
-    renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
-    })
-
-    expect(screen.getByText('Goal reached at')).toBeInTheDocument()
-  })
-
-  it('opens confirmation dialog', async () => {
-    const { user } = renderComponent()
-
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-
-    await waitFor(() => {
-      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      expect(screen.getByText('Ends')).toBeInTheDocument()
     })
   })
 
-  it('calls endFasting when confirmed during fasting', async () => {
-    const { user } = renderComponent()
+  describe('timer', () => {
+    it('renders countdown timer', () => {
+      jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
 
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
 
-    expect(mockEndFasting).toHaveBeenCalledTimes(1)
-    expect(mockEndFasting).toHaveBeenCalledTimes(1)
-    expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.missedFast)
-    expect(mockResetStreak).toHaveBeenCalled()
-  })
-
-  it('calls startFasting when confirmed during eating', async () => {
-    const { user } = renderComponent({
-      session: {
-        status: 'eating',
-        startedAt: new Date().toISOString(),
-        isAnchored: false,
-      },
+      expect(screen.getByLabelText('fasting-timer')).toHaveTextContent(
+        '16:00:00',
+      )
     })
 
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
+    it('updates the countdown timer every second', () => {
+      jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
 
-    expect(mockStartFasting).toHaveBeenCalledTimes(1)
-    expect(mockStartFasting).toHaveBeenCalledTimes(1)
+      renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
 
-    expect(mockAwardXp).not.toHaveBeenCalled()
-    expect(mockIncrementStreak).not.toHaveBeenCalled()
-    expect(mockResetStreak).not.toHaveBeenCalled()
-    expect(mockAwardAnchor).not.toHaveBeenCalled()
-  })
+      act(() => {
+        jest.advanceTimersByTime(1000)
+      })
 
-  it('shows remaining time in confirmation dialog', async () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
+      expect(screen.getByLabelText('fasting-timer')).toHaveTextContent(
+        '15:59:59',
+      )
 
-    const { user } = renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      act(() => {
+        jest.advanceTimersByTime(1000)
+      })
+
+      expect(screen.getByLabelText('fasting-timer')).toHaveTextContent(
+        '15:59:58',
+      )
     })
 
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
+    it('renders elapsed time', () => {
+      jest.setSystemTime(new Date('2026-01-01T13:00:00Z'))
 
-    expect(screen.getByText(/16:00:00 remaining/i)).toBeInTheDocument()
-  })
+      renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
 
-  it('shows elapsed overtime when session has exceeded its duration', () => {
-    jest.useFakeTimers()
-    jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
-
-    renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      expect(screen.getByLabelText('elapsed-time')).toHaveTextContent(
+        '01:00:00',
+      )
     })
 
-    expect(screen.getByLabelText('fasting-timer')).toHaveTextContent(
-      '+01:00:00',
-    )
-  })
+    it('renders elapsed time correctly when session length has exceeded', () => {
+      jest.setSystemTime(new Date('2026-01-02T12:00:00Z'))
 
-  it('shows success toast when starting a fast', async () => {
-    const { user } = renderComponent({
-      session: {
-        status: 'eating',
-        startedAt: new Date().toISOString(),
-        isAnchored: false,
-      },
+      renderComponent({
+        planId: '16:8',
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
+
+      expect(screen.getByLabelText('elapsed-time')).toHaveTextContent(
+        '24:00:00',
+      )
     })
 
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
+    it('shows elapsed overtime when session has exceeded its duration', () => {
+      jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
 
-    expect(toast.success).toHaveBeenCalledWith('Fast started')
-  })
+      renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
 
-  it('shows error toast when ending a fast fails', async () => {
-    mockEndFasting.mockRejectedValueOnce(new Error('Boom'))
-
-    const { user } = renderComponent()
-
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('Boom')
-    })
-  })
-
-  it('shows error toast when starting a fast fails', async () => {
-    mockStartFasting.mockRejectedValueOnce(new Error('Boom'))
-
-    const { user } = renderComponent({
-      session: {
-        status: 'eating',
-        startedAt: new Date().toISOString(),
-        isAnchored: false,
-      },
+      expect(screen.getByLabelText('fasting-timer')).toHaveTextContent(
+        '+01:00:00',
+      )
     })
 
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
+    it('shows goal reached label when session duration has been exceeded', () => {
+      jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
 
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('Boom')
+      renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
+
+      expect(screen.getByText('Goal reached at')).toBeInTheDocument()
     })
   })
 
-  it('updates the session started at', async () => {
-    const { user } = renderComponent()
+  describe('session change confirmation', () => {
+    it('opens confirmation dialog', async () => {
+      const { user } = renderComponent()
 
-    await user.click(
-      screen.getByRole('button', {
-        name: /mock update session/i,
-      }),
-    )
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
 
-    expect(mockUpdateSessionStartedAt).toHaveBeenCalledWith(
-      new Date('2026-01-01T10:00:00.000Z'),
-    )
-  })
-
-  it('shows a success toast when updating the session', async () => {
-    const { user } = renderComponent()
-
-    await user.click(
-      screen.getByRole('button', {
-        name: /mock update session/i,
-      }),
-    )
-
-    expect(toast.success).toHaveBeenCalledWith('Session updated')
-  })
-
-  it('awards completed fast XP when the fasting goal has been reached', async () => {
-    jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
-
-    const { user } = renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      await waitFor(() => {
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      })
     })
 
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
+    it('shows remaining time in confirmation dialog', async () => {
+      jest.setSystemTime(new Date('2026-01-01T12:00:00Z'))
 
-    expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.completedFast)
+      const { user } = renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
+
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      expect(screen.getByText(/16:00:00 remaining/i)).toBeInTheDocument()
+    })
   })
 
-  it('increments the streak after completing a fast', async () => {
-    jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
+  describe('ending a fast', () => {
+    it('records a missed outcome when ending a fast before reaching the goal', async () => {
+      const { user } = renderComponent()
 
-    const { user } = renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      expect(mockEndFasting).toHaveBeenCalledTimes(1)
+
+      expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.missedFast)
+
+      expect(mockRecordStreakOutcome).toHaveBeenCalledTimes(1)
+      expect(mockRecordStreakOutcome).toHaveBeenCalledWith({
+        date: expect.any(Date),
+        status: 'missed',
+      })
+
+      expect(mockSetShowSuccessfulFastDialog).not.toHaveBeenCalled()
     })
 
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
+    it('awards completed fast XP when the fasting goal has been reached', async () => {
+      jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
 
-    expect(mockIncrementStreak).toHaveBeenCalled()
+      const { user } = renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
+
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.completedFast)
+    })
+
+    it('records a completed outcome when ending a successful fast', async () => {
+      jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
+
+      const { user } = renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
+
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      expect(mockRecordStreakOutcome).toHaveBeenCalledTimes(1)
+      expect(mockRecordStreakOutcome).toHaveBeenCalledWith({
+        date: expect.any(Date),
+        status: 'completed',
+      })
+    })
+
+    it('opens the successful fast dialog after completing a fast', async () => {
+      jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
+
+      const { user } = renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: '2026-01-01T12:00:00Z',
+          isAnchored: false,
+        },
+      })
+
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      expect(mockSetShowSuccessfulFastDialog).toHaveBeenCalledWith(true)
+    })
+
+    it('records the same ending timestamp in fasting and streak history', async () => {
+      const { user } = renderComponent()
+
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      const [endedAt] = mockEndFasting.mock.calls[0]
+
+      expect(endedAt).toBeInstanceOf(Date)
+
+      expect(mockRecordStreakOutcome).toHaveBeenCalledWith({
+        date: endedAt,
+        status: 'missed',
+      })
+    })
+
+    it('shows error toast when ending a fast fails', async () => {
+      mockEndFasting.mockRejectedValueOnce(new Error('Boom'))
+
+      const { user } = renderComponent()
+
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+      await user.click(screen.getByRole('button', { name: /end fasting/i }))
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('Boom')
+      })
+    })
   })
 
-  it('awards an Anchor when the streak reaches the requirement', async () => {
-    jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
+  describe('starting a fast', () => {
+    it('starts a fast without recording a streak outcome when ending an eating session', async () => {
+      const { user } = renderComponent({
+        session: {
+          status: 'eating',
+          startedAt: new Date().toISOString(),
+          isAnchored: false,
+        },
+      })
 
-    const { user } = renderComponent({
-      streak: ANCHOR_STREAK_REQUIREMENT - 1,
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+
+      expect(mockStartFasting).toHaveBeenCalledTimes(1)
+      expect(mockRecordStreakOutcome).not.toHaveBeenCalled()
+      expect(mockAwardXp).not.toHaveBeenCalled()
+      expect(mockAwardAnchor).not.toHaveBeenCalled()
     })
 
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
+    it('shows success toast when starting a fast', async () => {
+      const { user } = renderComponent({
+        session: {
+          status: 'eating',
+          startedAt: new Date().toISOString(),
+          isAnchored: false,
+        },
+      })
 
-    expect(mockAwardAnchor).toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+
+      expect(toast.success).toHaveBeenCalledWith('Fast started')
+    })
+
+    it('shows error toast when starting a fast fails', async () => {
+      mockStartFasting.mockRejectedValueOnce(new Error('Boom'))
+
+      const { user } = renderComponent({
+        session: {
+          status: 'eating',
+          startedAt: new Date().toISOString(),
+          isAnchored: false,
+        },
+      })
+
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+
+      await waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith('Boom')
+      })
+    })
   })
 
-  it('does not award an Anchor before the streak requirement is reached', async () => {
-    jest.setSystemTime(new Date('2026-01-02T05:00:00Z'))
+  describe('anchored sessions', () => {
+    it('starts an anchored fast and spends an Anchor', async () => {
+      const { user } = renderComponent({
+        anchors: 1,
+      })
 
-    const { user } = renderComponent({
-      streak: 2,
-      session: {
-        status: 'fasting',
-        startedAt: '2026-01-01T12:00:00Z',
-        isAnchored: false,
-      },
+      await user.click(screen.getByRole('button', { name: /use anchor/i }))
+      await user.click(screen.getByRole('button', { name: /use anchor/i }))
+
+      expect(mockStartAnchoredSession).toHaveBeenCalledTimes(1)
+      expect(mockSpendAnchor).toHaveBeenCalledTimes(1)
+      expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.startedAnchoredFast)
+      expect(mockRecordStreakOutcome).not.toHaveBeenCalled()
     })
 
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
-    await user.click(screen.getByRole('button', { name: /end fasting/i }))
+    it('records an anchored outcome and starts a new fast when ending an anchored fast', async () => {
+      const { user } = renderComponent({
+        session: {
+          status: 'fasting',
+          startedAt: new Date().toISOString(),
+          isAnchored: true,
+        },
+      })
 
-    expect(mockAwardAnchor).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+      await user.click(screen.getByRole('button', { name: /start fasting/i }))
+
+      expect(mockStartFasting).toHaveBeenCalledTimes(1)
+      expect(mockEndFasting).not.toHaveBeenCalled()
+
+      expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.completedAnchoredFast)
+
+      expect(mockRecordStreakOutcome).toHaveBeenCalledTimes(1)
+      expect(mockRecordStreakOutcome).toHaveBeenCalledWith({
+        date: expect.any(Date),
+        status: 'anchored',
+      })
+    })
   })
 
-  it('starts a new fast when ending an anchored fast', async () => {
-    const { user } = renderComponent({
-      session: {
-        status: 'fasting',
-        startedAt: new Date().toISOString(),
-        isAnchored: true,
-      },
+  describe('editing a session', () => {
+    it('updates the session started at', async () => {
+      const { user } = renderComponent()
+
+      await user.click(
+        screen.getByRole('button', {
+          name: /mock update session/i,
+        }),
+      )
+
+      expect(mockUpdateSessionStartedAt).toHaveBeenCalledWith(
+        new Date('2026-01-01T10:00:00.000Z'),
+      )
     })
 
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
-    await user.click(screen.getByRole('button', { name: /start fasting/i }))
+    it('shows a success toast when updating the session', async () => {
+      const { user } = renderComponent()
 
-    expect(mockStartFasting).toHaveBeenCalled()
-    expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.completedAnchoredFast)
-    expect(mockIncrementStreak).toHaveBeenCalled()
-  })
+      await user.click(
+        screen.getByRole('button', {
+          name: /mock update session/i,
+        }),
+      )
 
-  it('starts an anchored fast and spends an Anchor', async () => {
-    const { user } = renderComponent({
-      anchors: 1,
+      expect(toast.success).toHaveBeenCalledWith('Session updated')
     })
-
-    await user.click(screen.getByRole('button', { name: /use anchor/i }))
-    await user.click(screen.getByRole('button', { name: /use anchor/i }))
-
-    expect(mockStartAnchoredSession).toHaveBeenCalled()
-    expect(mockSpendAnchor).toHaveBeenCalled()
-    expect(mockAwardXp).toHaveBeenCalledWith(xpRewards.startedAnchoredFast)
   })
 })

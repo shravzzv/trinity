@@ -1,8 +1,9 @@
 import SuccessfulFastDialog from '@/components/successful-fast-dialog'
 import { SUCCESSFUL_FAST_STARTED_AT } from '@/constants/storage-keys'
 import { xpRewards } from '@/constants/gamification'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import React from 'react'
+import { createStreakHistoryItem } from '@/lib/test-helpers'
 
 jest.mock('motion/react', () => {
   const MockMotionComponent = ({
@@ -33,19 +34,19 @@ jest.mock('motion/react', () => {
 
 jest.mock('@number-flow/react', () => ({
   __esModule: true,
-  default: ({ value, suffix }: { value: number; suffix?: string }) =>
-    React.createElement('span', null, `${value}${suffix ?? ''}`),
+
+  default: ({
+    value,
+    suffix,
+    ...props
+  }: {
+    value: number
+    suffix?: string
+    'aria-label'?: string
+  }) => React.createElement('span', props, `${value}${suffix ?? ''}`),
 
   NumberFlowGroup: ({ children }: { children: React.ReactNode }) =>
     React.createElement(React.Fragment, null, children),
-}))
-
-const mockStreak = 8
-
-jest.mock('@/providers/gamification-provider', () => ({
-  useGamificationContext: () => ({
-    streak: mockStreak,
-  }),
 }))
 
 const mockSession = {
@@ -58,19 +59,35 @@ jest.mock('@/providers/fasting-provider', () => ({
   }),
 }))
 
+const mockStreakHistory = Array.from({ length: 8 }, (_, i) =>
+  createStreakHistoryItem({
+    date: new Date(2026, 9, 28 + i, 10),
+    status: 'completed',
+  }),
+)
+
+jest.mock('@/providers/gamification-provider', () => ({
+  useGamificationContext: () => ({
+    streakHistory: mockStreakHistory,
+  }),
+}))
+
 const FAST_STARTED_AT = '2026-11-03T06:00:00.000Z'
+const FAST_MINUTES_ANIMATION_DURATION = 30 * 30
+const XP_ANIMATION_DURATION = xpRewards.completedFast * 150
+
+const completeAnimations = () => {
+  act(() => {
+    jest.advanceTimersByTime(
+      FAST_MINUTES_ANIMATION_DURATION + XP_ANIMATION_DURATION,
+    )
+  })
+}
 
 const renderComponent = (open = true, onOpenChange = jest.fn()) => {
   return render(
     <SuccessfulFastDialog open={open} onOpenChange={onOpenChange} />,
   )
-}
-
-const completeAnimations = () => {
-  act(() => {
-    // let all timers run out
-    jest.advanceTimersByTime(10000)
-  })
 }
 
 describe('SuccessfulFastDialog', () => {
@@ -143,18 +160,22 @@ describe('SuccessfulFastDialog', () => {
   })
 
   describe('XP animation', () => {
-    it('starts at zero', () => {
+    it('initially displays zero XP earned', () => {
       renderComponent()
 
-      expect(screen.getByText('0')).toBeInTheDocument()
+      const xpCard = screen.getByLabelText('xp-earned-card')
+
+      expect(within(xpCard).getByText('0')).toBeInTheDocument()
     })
 
     it('increments to the completed-fast XP reward', () => {
       renderComponent()
       completeAnimations()
 
+      const xpCard = screen.getByLabelText('xp-earned-card')
+
       expect(
-        screen.getByText(String(xpRewards.completedFast)),
+        within(xpCard).getByText(String(xpRewards.completedFast)),
       ).toBeInTheDocument()
     })
   })
@@ -163,30 +184,38 @@ describe('SuccessfulFastDialog', () => {
     it('initially displays the previous streak', () => {
       renderComponent()
 
-      expect(screen.getByText('7')).toBeInTheDocument()
+      const streakCard = screen.getByLabelText('streak-card')
+
+      expect(within(streakCard).getByText('7')).toBeInTheDocument()
     })
 
-    it('updates to the current streak after the XP animation', () => {
+    it('displays the current streak after completing the animations', () => {
       renderComponent()
       completeAnimations()
 
-      expect(screen.getByText('8')).toBeInTheDocument()
+      const streakCard = screen.getByLabelText('streak-card')
+
+      expect(within(streakCard).getByText('8')).toBeInTheDocument()
     })
 
-    it('updates the streak after the XP animation', () => {
+    it('does not increment the displayed streak until the XP animation completes', () => {
       renderComponent()
 
-      act(() => {
-        jest.advanceTimersByTime(1000)
-      })
-
-      expect(screen.getByText('0')).toBeInTheDocument()
+      const streakCard = screen.getByLabelText('streak-card')
 
       act(() => {
-        jest.advanceTimersByTime(2000)
+        jest.advanceTimersByTime(
+          FAST_MINUTES_ANIMATION_DURATION + XP_ANIMATION_DURATION - 1,
+        )
       })
 
-      expect(screen.getByText('8')).toBeInTheDocument()
+      expect(within(streakCard).getByText('7')).toBeInTheDocument()
+
+      act(() => {
+        jest.advanceTimersByTime(1)
+      })
+
+      expect(within(streakCard).getByText('8')).toBeInTheDocument()
     })
   })
 
