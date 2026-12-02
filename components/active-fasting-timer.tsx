@@ -99,7 +99,10 @@ export default function ActiveFastingTimer({
         await startFasting(effectiveEndedAt)
 
         awardXp(xpRewards.completedAnchoredFast)
-        recordStreakOutcome({ date: effectiveEndedAt, status: 'anchored' })
+        await recordStreakOutcome({
+          date: effectiveEndedAt,
+          status: 'anchored',
+        })
 
         toast.success('Fasting session started')
       } else if (isFasting) {
@@ -108,10 +111,16 @@ export default function ActiveFastingTimer({
           setShowSuccessfulFastDialog(true)
 
           awardXp(xpRewards.completedFast)
-          recordStreakOutcome({ date: effectiveEndedAt, status: 'completed' })
+          await recordStreakOutcome({
+            date: effectiveEndedAt,
+            status: 'completed',
+          })
         } else {
           awardXp(xpRewards.missedFast)
-          recordStreakOutcome({ date: effectiveEndedAt, status: 'missed' })
+          await recordStreakOutcome({
+            date: effectiveEndedAt,
+            status: 'missed',
+          })
 
           toast.success('Fast ended')
         }
