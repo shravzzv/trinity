@@ -48,7 +48,6 @@ export default function Page() {
     awardXp,
     awardAnchor,
     spendAnchor,
-    resetStreak,
     currentAchievement,
     dismissAchievement,
     recordStreakOutcome,
@@ -87,7 +86,6 @@ export default function Page() {
             session={session}
             awardXp={awardXp}
             endFasting={endFasting}
-            resetStreak={resetStreak}
             awardAnchor={awardAnchor}
             spendAnchor={spendAnchor}
             startFasting={startFasting}

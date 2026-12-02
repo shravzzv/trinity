@@ -69,17 +69,6 @@ interface UseGamificationResult {
   spendAnchor: () => void
 
   /**
-   *
-   * @param outcome
-   */
-  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
-
-  /**
-   * Resets the user's current streak to zero.
-   */
-  resetStreak: () => void
-
-  /**
    * The next achievement waiting to be presented to the user.
    *
    * Returns `null` when there are no pending achievements.
@@ -92,6 +81,17 @@ interface UseGamificationResult {
    * If additional achievements are waiting, the next one becomes current.
    */
   dismissAchievement: () => void
+
+  /**
+   *
+   * @param outcome
+   */
+  recordStreakOutcome: (outcome: IncrementStreakParams) => Promise<void>
+
+  /**
+   *
+   */
+  resetStreakHistory: () => void
 }
 
 /**
@@ -242,21 +242,21 @@ export const useGamification = (): UseGamificationResult => {
     }
   }
 
-  const resetStreak = () => {
-    const updatedProfile = updateProfile((profile) => ({
-      ...profile,
-      streak: 0,
-      needsSync: true,
-    }))
+  const resetStreakHistory = async () => {
+    let prevHistory: StreakHistoryItem[] = []
 
-    // setStreak(updatedProfile.streak)
+    setStreakHistory((prev) => {
+      prevHistory = prev ?? []
+      return []
+    })
 
-    void requestSync()
-  }
-
-  const resetStreakHistory = () => {
-    setStreakHistory([])
-    void requestSync()
+    try {
+      await indexedDb.emptyStreakHistory()
+      void requestSync()
+    } catch (error) {
+      setStreakHistory(prevHistory)
+      throw Error('Failed to reset the streak history', { cause: error })
+    }
   }
 
   const hydrateProfile = () => {
@@ -310,8 +310,8 @@ export const useGamification = (): UseGamificationResult => {
     isLoading,
     awardAnchor,
     spendAnchor,
-    resetStreak,
     dismissAchievement,
+    resetStreakHistory,
     recordStreakOutcome,
     currentAchievement: achievements[0] ?? null,
   }

@@ -44,7 +44,6 @@ interface ActiveFastingTimerProps {
   session: FastingSession
   awardAnchor: () => void
   spendAnchor: () => void
-  resetStreak: () => void
   startAnchoredSession: () => void
   awardXp: (amount: number) => void
   showSuccessfulFastDialog: boolean
@@ -62,7 +61,6 @@ export default function ActiveFastingTimer({
   anchors,
   awardXp,
   endFasting,
-  resetStreak,
   awardAnchor,
   spendAnchor,
   startFasting,
@@ -97,11 +95,6 @@ export default function ActiveFastingTimer({
     startedAt: new Date(startedAt),
   })
 
-  const shouldIncrementStreak =
-    (isFasting && hasExceededSessionLength) || isAnchored
-
-  const shouldResetStreak = isFasting && !shouldIncrementStreak
-
   const handleSessionChange = async () => {
     try {
       if (isAnchored) {
@@ -109,6 +102,7 @@ export default function ActiveFastingTimer({
 
         awardXp(xpRewards.completedAnchoredFast)
         recordStreakOutcome({ date: selectedEndedAt!, status: 'anchored' })
+
         toast.success('Fasting session started')
       } else if (isFasting) {
         if (hasExceededSessionLength) {
@@ -118,9 +112,10 @@ export default function ActiveFastingTimer({
           awardXp(xpRewards.completedFast)
           recordStreakOutcome({ date: selectedEndedAt!, status: 'completed' })
         } else {
-          toast.success('Fast ended')
           awardXp(xpRewards.missedFast)
           recordStreakOutcome({ date: selectedEndedAt!, status: 'missed' })
+
+          toast.success('Fast ended')
         }
 
         await endFasting(selectedEndedAt)
@@ -131,8 +126,6 @@ export default function ActiveFastingTimer({
 
       const nextStreak = streak + 1
       if (shouldAwardAnchor(nextStreak)) awardAnchor()
-
-      if (shouldResetStreak) resetStreak()
     } catch (error) {
       if (error instanceof Error) toast.error(error.message)
     }

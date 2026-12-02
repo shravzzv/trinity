@@ -17,7 +17,6 @@ interface FastingTimerProps {
   streak: number
   anchors: number
   isLoading: boolean
-  resetStreak: () => void
   awardAnchor: () => void
   spendAnchor: () => void
   planId: FastingPlanId | null

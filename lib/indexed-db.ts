@@ -280,3 +280,11 @@ export const markStreakHistoryItemAsSynced = async (
     needsSync: false,
   })
 }
+
+/**
+ * Clears up streak history from the local db.
+ */
+export const emptyStreakHistory = async () => {
+  const db = await getDb()
+  await db.clear(STREAK_HISTORY_STORE_NAME)
+}
