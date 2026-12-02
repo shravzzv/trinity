@@ -28,17 +28,6 @@ export interface StreakHistoryItem {
 }
 
 /**
- * Represents the current and longest streak calculated from streak history.
- */
-export interface StreakCounters {
-  /** The number of consecutive successful or anchored fasts in the current streak. */
-  currentStreak: number
-
-  /** The greatest number of consecutive successful or anchored fasts recorded. */
-  longestStreak: number
-}
-
-/**
  * Contains streak history dates grouped by their calendar outcome.
  */
 export interface StreakCalendarDates {
@@ -81,4 +70,12 @@ export interface RecordStreakOutcomeParams {
 
   /** Outcome of the fasting session. */
   status: StreakStatus
+}
+
+/**
+ * Represents the information required to reset the streak history.
+ */
+export interface ResetStreakHistoryParams {
+  /** If the user's longest streak should be reset to zero or not. */
+  preserveLongestStreak: boolean
 }

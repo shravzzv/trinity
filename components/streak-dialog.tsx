@@ -17,6 +17,7 @@ import { Badge } from './ui/badge'
 import type { StreakHistoryItem, StreakStatus } from '@/types/gamification'
 import { cn } from '@/lib/utils'
 import { getStreakCalendarDates } from '@/lib/gamification'
+import { useGamificationContext } from '@/providers/gamification-provider'
 
 const streakCalendarStyles = {
   completed:
@@ -40,16 +41,15 @@ const streakLegend = [
 
 interface StreakDialogProps {
   currentStreak: number
-  longestStreak: number
   streakHistory: StreakHistoryItem[]
 }
 
 export default function StreakDialog({
   currentStreak,
-  longestStreak,
   streakHistory,
 }: StreakDialogProps) {
   const { completed, missed, anchored } = getStreakCalendarDates(streakHistory)
+  const { longestStreak } = useGamificationContext()
 
   const isCurrentStreakPersonalBest =
     currentStreak > 0 && currentStreak === longestStreak

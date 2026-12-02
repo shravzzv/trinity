@@ -31,7 +31,6 @@ import {
 import type { Fast, FastingPlanId } from '@/types/fasting'
 import type {
   StreakCalendarDates,
-  StreakCounters,
   StreakHistoryItem,
   StreakStatus,
 } from '@/types/gamification'
@@ -262,16 +261,17 @@ export const shouldCelebrateStreak = (streak: number): boolean => {
 }
 
 /**
- * Calculates the current and longest streak from streak history.
+ * Calculates the user's current fasting streak from their streak history.
  *
- * @param history - The history of recorded streak outcomes.
- * @returns The calculated current and longest streak counters.
+ * Completed and anchored outcomes extend the streak, while a missed
+ * outcome resets it.
+ *
+ * @param streakHistory - The recorded fasting outcomes.
+ * @returns The number of consecutive completed or anchored outcomes
+ * since the most recent missed outcome.
  */
-export const getStreakCounters = (
-  history: StreakHistoryItem[],
-): StreakCounters => {
+export const getCurrentStreak = (history: StreakHistoryItem[]): number => {
   let currentStreak = 0
-  let longestStreak = 0
 
   const historyAsc = [...history].sort(
     (a, b) => a.date.getTime() - b.date.getTime(),
@@ -280,13 +280,12 @@ export const getStreakCounters = (
   for (const item of historyAsc) {
     if (item.status !== 'missed') {
       currentStreak++
-      if (currentStreak > longestStreak) longestStreak = currentStreak
     } else {
       currentStreak = 0
     }
   }
 
-  return { currentStreak, longestStreak }
+  return currentStreak
 }
 
 /**

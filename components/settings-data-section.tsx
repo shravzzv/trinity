@@ -22,6 +22,8 @@ import { Spinner } from './ui/spinner'
 import { useFastingContext } from '@/providers/fasting-provider'
 import { useWeightContext } from '@/providers/weight-provider'
 import { useGamificationContext } from '@/providers/gamification-provider'
+import { Switch } from './ui/switch'
+import { Label } from './ui/label'
 
 export default function SettingsDataSection() {
   const [isFastingResetLoading, setIsFastingResetLoading] = useState(false)
@@ -34,6 +36,8 @@ export default function SettingsDataSection() {
   const [isWeightResetDialogOpen, setIsWeightResetDialogOpen] = useState(false)
   const [isStreakHistoryResetDialogOpen, setIsStreakHistoryResetDialogOpen] =
     useState(false)
+
+  const [preserveLongestStreak, setPreserveLongestStreak] = useState(true)
 
   const { resetWeightProgress } = useWeightContext()
   const { resetFastingProgress } = useFastingContext()
@@ -67,7 +71,7 @@ export default function SettingsDataSection() {
     setIsStreakHistoryResetLoading(true)
 
     try {
-      await resetStreakHistory()
+      await resetStreakHistory({ preserveLongestStreak })
       setIsStreakHistoryResetDialogOpen(false)
       toast.success('Streak history has been reset')
     } finally {
@@ -232,6 +236,7 @@ export default function SettingsDataSection() {
                 if (!isStreakHistoryResetLoading) {
                   setIsStreakHistoryResetDialogOpen(open)
                 }
+                setPreserveLongestStreak(true)
               }}
             >
               <AlertDialogTrigger asChild>
@@ -257,6 +262,19 @@ export default function SettingsDataSection() {
                   </AlertDialogDescription>
                 </AlertDialogHeader>
 
+                <div className='flex items-center justify-center gap-4'>
+                  <Label htmlFor='preserve-longest-streak'>
+                    Preserve longest streak
+                  </Label>
+
+                  <Switch
+                    id='preserve-longest-streak'
+                    checked={preserveLongestStreak}
+                    onCheckedChange={(c) => setPreserveLongestStreak(c)}
+                    disabled={isStreakHistoryResetLoading}
+                  />
+                </div>
+
                 <AlertDialogFooter>
                   <AlertDialogCancel disabled={isStreakHistoryResetLoading}>
                     Cancel
@@ -270,7 +288,7 @@ export default function SettingsDataSection() {
                       void handleStreakHistoryReset()
                     }}
                   >
-                    {isWeightResetLoading ? (
+                    {isStreakHistoryResetLoading ? (
                       <>
                         <Spinner />
                         Resetting...

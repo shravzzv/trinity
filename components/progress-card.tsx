@@ -7,7 +7,7 @@ import LevelsDialog from './levels-dialog'
 import type { Fast } from '@/types/fasting'
 import ProgressCardSkeleton from './progress-card-skeleton'
 import type { StreakHistoryItem } from '@/types/gamification'
-import { getStreakCounters } from '@/lib/gamification'
+import { getCurrentStreak } from '@/lib/gamification'
 
 interface ProgressCardProps {
   xp: number
@@ -25,7 +25,7 @@ export default function ProgressCard({
 }: ProgressCardProps) {
   if (isLoading) return <ProgressCardSkeleton />
 
-  const { currentStreak, longestStreak } = getStreakCounters(streakHistory)
+  const currentStreak = getCurrentStreak(streakHistory)
 
   return (
     <Card className='py-2'>
@@ -33,7 +33,6 @@ export default function ProgressCard({
         <StreakDialog
           streakHistory={streakHistory}
           currentStreak={currentStreak}
-          longestStreak={longestStreak}
         />
         <AnchorsDialog anchors={anchors} currentStreak={currentStreak} />
         <LevelsDialog xp={xp} />

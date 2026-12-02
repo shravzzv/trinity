@@ -4,14 +4,14 @@ import {
   getLevelProgress,
   getLongestStreak,
   getStreakCalendarDates,
-  getStreakCounters,
+  getCurrentStreak,
   getStreakStatus,
   shouldAwardAnchor,
   shouldCelebrateStreak,
 } from '@/lib/gamification'
 import { createStreakHistoryItem } from '@/lib/test-helpers'
 import type { Fast } from '@/types/fasting'
-import type { StreakHistoryItem, StreakStatus } from '@/types/gamification'
+import type { StreakStatus } from '@/types/gamification'
 
 describe('getStreakStatus', () => {
   it('returns anchored when an Anchor was used', () => {
@@ -297,84 +297,69 @@ describe('shouldCelebrateStreak', () => {
   })
 })
 
-describe('getStreakCounters', () => {
-  it('should return 0s initially', () => {
-    const { currentStreak, longestStreak } = getStreakCounters([])
-
-    expect(currentStreak).toBe(0)
-    expect(longestStreak).toBe(0)
+describe('getCurrentStreak', () => {
+  it('should return 0 when streak history is empty', () => {
+    expect(getCurrentStreak([])).toBe(0)
   })
 
-  it(`should show current and longest streaks as 1 after first completed fast`, () => {
-    const streakHistory: StreakHistoryItem[] = [createStreakHistoryItem()]
+  it('should return 1 after the first completed fast', () => {
+    const history = [createStreakHistoryItem()]
 
-    const { currentStreak, longestStreak } = getStreakCounters(streakHistory)
-
-    expect(currentStreak).toBe(1)
-    expect(longestStreak).toBe(1)
+    expect(getCurrentStreak(history)).toBe(1)
   })
 
-  it(`should show the counters as 10 when there are 10 straight completed fast`, () => {
-    const streakHistory: StreakHistoryItem[] = Array.from({ length: 10 }).map(
-      () => createStreakHistoryItem(),
-    )
+  it('should return 10 after 10 consecutive completed fasts', () => {
+    const history = Array.from({ length: 10 }, () => createStreakHistoryItem())
 
-    const { currentStreak, longestStreak } = getStreakCounters(streakHistory)
-
-    expect(currentStreak).toBe(10)
-    expect(longestStreak).toBe(10)
+    expect(getCurrentStreak(history)).toBe(10)
   })
 
-  it('should reset current streak to 0 when a missed fast happens', () => {
-    const streakHistory: StreakHistoryItem[] = [
-      createStreakHistoryItem(),
-      createStreakHistoryItem({ status: 'missed' }),
+  it('should reset the current streak to 0 after a missed fast', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-01'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-02'),
+        status: 'missed',
+      }),
     ]
 
-    const { currentStreak } = getStreakCounters(streakHistory)
-
-    expect(currentStreak).toBe(0)
+    expect(getCurrentStreak(history)).toBe(0)
   })
 
-  it('should start current streak from the last missed fast', () => {
-    const streakHistory = [
-      ...Array.from({ length: 10 }, () => createStreakHistoryItem()),
-      createStreakHistoryItem({ status: 'missed' }),
-      ...Array.from({ length: 5 }, () => createStreakHistoryItem()),
+  it('should count only consecutive outcomes after the most recent missed fast', () => {
+    const history = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        createStreakHistoryItem({
+          date: new Date(Date.UTC(2026, 10, i + 1)),
+        }),
+      ),
+      createStreakHistoryItem({
+        date: new Date('2026-11-11'),
+        status: 'missed',
+      }),
+      ...Array.from({ length: 5 }, (_, i) =>
+        createStreakHistoryItem({
+          date: new Date(Date.UTC(2026, 10, i + 12)),
+        }),
+      ),
     ]
 
-    const { currentStreak } = getStreakCounters(streakHistory)
-
-    expect(currentStreak).toBe(5)
+    expect(getCurrentStreak(history)).toBe(5)
   })
 
-  it('should preserve longest strek when a new current streak beings', () => {
-    const streakHistory = [
-      ...Array.from({ length: 10 }, () => createStreakHistoryItem()),
-      createStreakHistoryItem({ status: 'missed' }),
-      createStreakHistoryItem(),
-    ]
-
-    const { currentStreak, longestStreak } = getStreakCounters(streakHistory)
-
-    expect(currentStreak).toBe(1)
-    expect(longestStreak).toBe(10)
-  })
-
-  it('should increment current streak for an anchored fast', () => {
+  it('should increment the current streak for an anchored fast', () => {
     const history = [
       createStreakHistoryItem({ status: 'completed' }),
       createStreakHistoryItem({ status: 'anchored' }),
       createStreakHistoryItem({ status: 'completed' }),
     ]
 
-    const { currentStreak, longestStreak } = getStreakCounters(history)
-
-    expect(currentStreak).toBe(3)
-    expect(longestStreak).toBe(3)
+    expect(getCurrentStreak(history)).toBe(3)
   })
 
-  it('should calculate streaks in chronological order', () => {
+  it('should calculate the current streak in chronological order', () => {
     const history = [
       createStreakHistoryItem({
         date: new Date('2026-11-11'),
@@ -388,10 +373,7 @@ describe('getStreakCounters', () => {
       }),
     ]
 
-    const { currentStreak, longestStreak } = getStreakCounters(history)
-
-    expect(currentStreak).toBe(2)
-    expect(longestStreak).toBe(2)
+    expect(getCurrentStreak(history)).toBe(2)
   })
 
   it('should not require consecutive calendar days', () => {
@@ -407,13 +389,10 @@ describe('getStreakCounters', () => {
       }),
     ]
 
-    const { currentStreak, longestStreak } = getStreakCounters(history)
-
-    expect(currentStreak).toBe(3)
-    expect(longestStreak).toBe(3)
+    expect(getCurrentStreak(history)).toBe(3)
   })
 
-  it('should process multiple outcomes on the same date chronologically', () => {
+  it('should process multiple outcomes on the same day chronologically', () => {
     const history = [
       createStreakHistoryItem({
         date: new Date('2026-11-11T12:00:00Z'),
@@ -424,10 +403,24 @@ describe('getStreakCounters', () => {
       }),
     ]
 
-    const { currentStreak, longestStreak } = getStreakCounters(history)
+    expect(getCurrentStreak(history)).toBe(0)
+  })
 
-    expect(currentStreak).toBe(0)
-    expect(longestStreak).toBe(1)
+  it('should not mutate the supplied streak history', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-11'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-09'),
+      }),
+    ]
+
+    const originalHistory = [...history]
+
+    getCurrentStreak(history)
+
+    expect(history).toEqual(originalHistory)
   })
 })
 

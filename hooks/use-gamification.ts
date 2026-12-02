@@ -7,8 +7,8 @@
 
 import { INITIAL_ANCHORS } from '@/constants/gamification'
 import {
+  getCurrentStreak,
   getLevelForXp,
-  getStreakCounters,
   shouldAwardAnchor,
   shouldCelebrateStreak,
 } from '@/lib/gamification'
@@ -17,6 +17,7 @@ import { requestSync, subscribeToSync } from '@/lib/sync'
 import type {
   Achievement,
   RecordStreakOutcomeParams,
+  ResetStreakHistoryParams,
   StreakHistoryItem,
 } from '@/types/gamification'
 import { useEffect, useState } from 'react'
@@ -80,8 +81,7 @@ interface UseGamificationResult {
 
   /**
    * The authoritative history of recorded fasting outcomes.
-   *
-   * Used to derive the current streak, longest streak, and streak calendar.
+   * Used to derive the current streak and streak calendar.
    */
   streakHistory: StreakHistoryItem[]
 
@@ -97,10 +97,20 @@ interface UseGamificationResult {
   recordStreakOutcome: (outcome: RecordStreakOutcomeParams) => Promise<void>
 
   /**
-   * Clears the user's streak history, resetting the derived streak counters
+   * Clears the user's streak history, resetting their current streak
    * and streak calendar.
+   *
+   * The longest streak record is retained if requested.
+   *
+   * @param params - Options controlling which streak data is retained.
    */
-  resetStreakHistory: () => Promise<void>
+  resetStreakHistory: (params: ResetStreakHistoryParams) => Promise<void>
+
+  /**
+   * The user's longest recorded fasting streak.
+   * This personal record may be retained independently of streak history.
+   */
+  longestStreak: number
 }
 
 /**
@@ -118,6 +128,7 @@ interface UseGamificationResult {
 export const useGamification = (): UseGamificationResult => {
   const [xp, setXp] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
+  const [longestStreak, setLongestStreak] = useState(0)
   const [anchors, setAnchors] = useState(INITIAL_ANCHORS)
   const [achievements, setAchievements] = useState<Achievement[]>([])
   const [streakHistory, setStreakHistory] = useState<StreakHistoryItem[]>([])
@@ -204,12 +215,11 @@ export const useGamification = (): UseGamificationResult => {
   }
 
   /**
-   * Records a fasting outcome in the local streak history.
+   * Records a fasting outcome in the streak history and updates
+   * the user's gamification progress accordingly.
    *
-   * The entry is persisted locally and marked for synchronization
-   * with the cloud.
-   *
-   * @param params - The fasting outcome to record.
+   * @param outcome - The fasting outcome to record.
+   * @throws If the outcome cannot be persisted locally.
    */
   const recordStreakOutcome = async ({
     date,
@@ -231,10 +241,20 @@ export const useGamification = (): UseGamificationResult => {
       return [...prev, newStreakHistoryItem]
     })
 
-    const { currentStreak } = getStreakCounters([
-      ...(streakHistory ?? []),
+    const currentStreak = getCurrentStreak([
+      ...streakHistory,
       newStreakHistoryItem,
     ])
+
+    if (currentStreak > getProfile().longestStreak) {
+      const updatedProfile = updateProfile((profile) => ({
+        ...profile,
+        longestStreak: Math.max(profile.longestStreak, currentStreak),
+        needsSync: true,
+      }))
+
+      setLongestStreak(updatedProfile.longestStreak)
+    }
 
     try {
       await indexedDb.addStreakHistoryItem(newStreakHistoryItem)
@@ -253,7 +273,9 @@ export const useGamification = (): UseGamificationResult => {
     }
   }
 
-  const resetStreakHistory = async () => {
+  const resetStreakHistory = async ({
+    preserveLongestStreak,
+  }: ResetStreakHistoryParams) => {
     let prevHistory: StreakHistoryItem[] = []
 
     setStreakHistory((prev) => {
@@ -263,11 +285,23 @@ export const useGamification = (): UseGamificationResult => {
 
     try {
       await indexedDb.emptyStreakHistory()
-      void requestSync()
     } catch (error) {
       setStreakHistory(prevHistory)
       throw Error('Failed to reset the streak history', { cause: error })
     }
+
+    if (!preserveLongestStreak) await resetLongestStreak()
+    void requestSync()
+  }
+
+  const resetLongestStreak = async () => {
+    const updatedProfile = updateProfile((profile) => ({
+      ...profile,
+      longestStreak: 0,
+      needsSync: true,
+    }))
+
+    setLongestStreak(updatedProfile.longestStreak)
   }
 
   const hydrateProfile = () => {
@@ -275,6 +309,7 @@ export const useGamification = (): UseGamificationResult => {
 
     setXp(profile.xp)
     setAnchors(profile.anchors)
+    setLongestStreak(profile.longestStreak)
   }
 
   const hydrateStreakHistory = async () => {
@@ -304,7 +339,6 @@ export const useGamification = (): UseGamificationResult => {
   useEffect(() => {
     const listener = () => {
       hydrateProfile()
-      // ! confused. Should the line below be here?
       hydrateStreakHistory()
     }
 
@@ -321,6 +355,7 @@ export const useGamification = (): UseGamificationResult => {
     awardAnchor,
     spendAnchor,
     streakHistory,
+    longestStreak,
     dismissAchievement,
     resetStreakHistory,
     recordStreakOutcome,
