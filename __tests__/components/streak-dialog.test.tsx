@@ -2,10 +2,14 @@ import StreakDialog from '@/components/streak-dialog'
 import { render, screen } from '@testing-library/react'
 import userEvent, { UserEvent } from '@testing-library/user-event'
 
+jest.mock('@/providers/gamification-provider', () => ({
+  useGamificationContext: () => ({
+    longestStreak: 0,
+  }),
+}))
+
 const renderComponent = () => {
-  render(
-    <StreakDialog streakHistory={[]} currentStreak={0} longestStreak={0} />,
-  )
+  render(<StreakDialog streakHistory={[]} currentStreak={0} />)
 
   return {
     user: userEvent.setup({

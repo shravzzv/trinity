@@ -165,7 +165,9 @@ describe('useGamification', () => {
       expect(result.current.streakHistory).toHaveLength(1)
 
       await act(async () => {
-        await result.current.resetStreakHistory()
+        await result.current.resetStreakHistory({
+          preserveLongestStreak: false,
+        })
       })
 
       expect(result.current.streakHistory).toEqual([])
