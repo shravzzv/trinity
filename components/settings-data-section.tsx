@@ -21,16 +21,23 @@ import { Separator } from './ui/separator'
 import { Spinner } from './ui/spinner'
 import { useFastingContext } from '@/providers/fasting-provider'
 import { useWeightContext } from '@/providers/weight-provider'
+import { useGamificationContext } from '@/providers/gamification-provider'
 
 export default function SettingsDataSection() {
   const [isFastingResetLoading, setIsFastingResetLoading] = useState(false)
   const [isWeightResetLoading, setIsWeightResetLoading] = useState(false)
+  const [isStreakHistoryResetLoading, setIsStreakHistoryResetLoading] =
+    useState(false)
+
   const [isFastingResetDialogOpen, setIsFastingResetDialogOpen] =
     useState(false)
   const [isWeightResetDialogOpen, setIsWeightResetDialogOpen] = useState(false)
+  const [isStreakHistoryResetDialogOpen, setIsStreakHistoryResetDialogOpen] =
+    useState(false)
 
-  const { resetFastingProgress } = useFastingContext()
   const { resetWeightProgress } = useWeightContext()
+  const { resetFastingProgress } = useFastingContext()
+  const { resetStreakHistory } = useGamificationContext()
 
   const handleFastsReset = async () => {
     setIsFastingResetLoading(true)
@@ -53,6 +60,18 @@ export default function SettingsDataSection() {
       toast.success('Weight progress has been reset')
     } finally {
       setIsWeightResetLoading(false)
+    }
+  }
+
+  const handleStreakHistoryReset = async () => {
+    setIsStreakHistoryResetLoading(true)
+
+    try {
+      await resetStreakHistory()
+      setIsStreakHistoryResetDialogOpen(false)
+      toast.success('Streak history has been reset')
+    } finally {
+      setIsStreakHistoryResetLoading(false)
     }
   }
 
@@ -189,6 +208,75 @@ export default function SettingsDataSection() {
                       </>
                     ) : (
                       'Reset weight data'
+                    )}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+
+          <Separator />
+
+          <div className='flex items-center justify-between'>
+            <div className='space-y-1'>
+              <p className='text-base font-medium'>Reset streak history</p>
+              <p className='text-muted-foreground text-xs'>
+                This will reset your streak to zero and empty the streak
+                calendar.
+              </p>
+            </div>
+
+            <AlertDialog
+              open={isStreakHistoryResetDialogOpen}
+              onOpenChange={(open) => {
+                if (!isStreakHistoryResetLoading) {
+                  setIsStreakHistoryResetDialogOpen(open)
+                }
+              }}
+            >
+              <AlertDialogTrigger asChild>
+                <Button variant='outline' size='sm'>
+                  <RotateCcw />
+                  Reset
+                </Button>
+              </AlertDialogTrigger>
+
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogMedia>
+                    <RotateCcw />
+                  </AlertDialogMedia>
+
+                  <AlertDialogTitle>
+                    Reset your streak history?
+                  </AlertDialogTitle>
+
+                  <AlertDialogDescription>
+                    This action cannot be undone. This will permanently delete
+                    your streak history data from our servers.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={isStreakHistoryResetLoading}>
+                    Cancel
+                  </AlertDialogCancel>
+
+                  <AlertDialogAction
+                    variant='destructive'
+                    disabled={isStreakHistoryResetLoading}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      void handleStreakHistoryReset()
+                    }}
+                  >
+                    {isWeightResetLoading ? (
+                      <>
+                        <Spinner />
+                        Resetting...
+                      </>
+                    ) : (
+                      'Reset streak history'
                     )}
                   </AlertDialogAction>
                 </AlertDialogFooter>
