@@ -166,13 +166,24 @@ const uploadProfile = async () => {
   const profile = getProfile()
   if (!profile.needsSync) return
 
+  const snapshot = JSON.stringify(profile)
   const syncedAt = new Date().toISOString()
-  profile.lastSyncedAt = syncedAt
 
-  await supabaseDb.updateProfile(profile)
+  await supabaseDb.updateProfile({
+    ...profile,
+    lastSyncedAt: syncedAt,
+  })
 
-  profile.needsSync = false
-  saveProfile(profile)
+  const currentProfile = getProfile()
+
+  // Preserve local changes made during the upload.
+  if (JSON.stringify(currentProfile) !== snapshot) return
+
+  saveProfile({
+    ...currentProfile,
+    lastSyncedAt: syncedAt,
+    needsSync: false,
+  })
 }
 
 /**
