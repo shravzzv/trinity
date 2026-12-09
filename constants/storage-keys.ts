@@ -6,7 +6,7 @@ export const WEIGHT_STATISTICS_CADENCE_STORAGE_KEY =
 
 export const INDEXED_DB_NAME = 'trinity'
 
-export const INDEXED_DB_VERSION = 2
+export const INDEXED_DB_VERSION = 3
 
 export const PROFILE_STORAGE_KEY = 'trinity-profile'
 

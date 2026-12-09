@@ -3,18 +3,21 @@
  *
  * Coordinates synchronization between Trinity's browser storage and Supabase.
  * This is the only module that communicates with both persistence layers:
- *   LocalStorage/IndexedDB  ⇄  sync.ts  ⇄  Supabase
+ *   LocalStorage/IndexedDB ⇄ sync.ts ⇄ Supabase
  *
  * Responsibilities:
- * - Prevent concurrent synchronization attempts.
+ * - Prevent concurrent synchronization cycles.
+ * - Coalesce synchronization requests received during an active cycle.
  * - Determine whether synchronization is currently possible.
- * - Upload local changes to Supabase.
+ * - Upload pending local changes to Supabase.
  * - Download remote changes from Supabase.
- * - Mark successfully uploaded records as synchronized.
+ * - Preserve newer local changes made during synchronization.
+ * - Mark successfully uploaded, unchanged records as synchronized.
+ * - Notify subscribers after each completed synchronization cycle.
  *
  * This module intentionally contains no React code and should never
- * manipulate application state directly. React hooks should update the
- * local database first and then call `requestSync()`.
+ * manipulate application state directly. React hooks should persist
+ * changes locally first and then call {@link requestSync}.
  */
 
 import * as indexedDb from '@/lib/indexed-db'
@@ -27,26 +30,34 @@ import type { SyncListener } from '@/types/sync'
 import type { StreakHistoryItem } from '@/types/gamification'
 
 /**
- * Represents the currently running synchronization, if any.
+ * Represents the currently running synchronization loop, if any.
  *
- * When a synchronization is in progress, subsequent calls to
- * {@link requestSync} return this same promise rather than starting
- * another synchronization.
+ * Subsequent calls to {@link requestSync} return this same promise
+ * rather than starting a concurrent synchronization loop.
  */
 let syncPromise: Promise<void> | null = null
 
 /**
- * Subscribers waiting to be notified when synchronization completes.
+ * Indicates whether a synchronization cycle has been requested.
+ *
+ * Multiple requests received during an active synchronization cycle
+ * are coalesced into a single subsequent cycle.
+ */
+let syncRequested = false
+
+/**
+ * Subscribers to synchronization completion events.
  */
 const syncListeners = new Set<SyncListener>()
 
 /**
  * Subscribes to synchronization completion events.
  *
- * The listener is called after a synchronization cycle completes,
- * allowing consumers to refresh state derived from local persistence.
+ * The listener is called after each successfully completed
+ * synchronization cycle, allowing consumers to refresh state
+ * derived from local persistence.
  *
- * @param listener The callback to invoke after synchronization completes.
+ * @param listener The callback to invoke after each completed cycle.
  * @returns A function that removes the listener from the subscription.
  */
 export const subscribeToSync = (listener: SyncListener): (() => void) => {
@@ -58,9 +69,9 @@ export const subscribeToSync = (listener: SyncListener): (() => void) => {
 }
 
 /**
- * Notifies all subscribers that synchronization has completed.
+ * Notifies all subscribers that a synchronization cycle has completed.
  *
- * Listeners use this notification to re-read any locally persisted data
+ * Listeners use this notification to re-read locally persisted data
  * that may have been changed by the synchronization engine.
  */
 const notifySyncListeners = (): void => {
@@ -68,33 +79,48 @@ const notifySyncListeners = (): void => {
 }
 
 /**
- * Requests a synchronization.
+ * Requests synchronization between local and remote persistence.
  *
  * This is the public entry point used throughout the application.
  *
- * If a synchronization is already in progress, no additional
- * synchronization is started. Instead, the promise for the existing
- * synchronization is returned so callers can wait for it to finish.
+ * If no synchronization loop is running, a new loop is started.
+ * Otherwise, another synchronization cycle is requested and the
+ * existing loop's promise is returned.
  *
- * Synchronization requests are therefore deduplicated: multiple requests
- * made while a synchronization is in progress share the same
- * synchronization cycle.
+ * Multiple requests received during an active cycle are coalesced
+ * into a single subsequent cycle. This allows changes made during
+ * synchronization to be processed without starting concurrent cycles.
  *
- * Requests are not coalesced. If a change occurs after the relevant
- * part of the active synchronization has already completed, that change
- * is not guaranteed to trigger another synchronization automatically.
- *
- * @returns A promise that resolves when the active synchronization
- * finishes.
+ * @returns A promise that resolves when the synchronization loop
+ * finishes processing pending requests, or rejects if synchronization
+ * fails.
  */
 export const requestSync = (): Promise<void> => {
+  syncRequested = true
+
   if (syncPromise) return syncPromise
 
-  syncPromise = sync().finally(() => {
+  syncPromise = runSyncLoop().finally(() => {
     syncPromise = null
   })
 
   return syncPromise
+}
+
+/**
+ * Processes pending synchronization requests sequentially.
+ *
+ * The pending request flag is cleared before each cycle so that
+ * requests received during that cycle can schedule another one.
+ *
+ * The loop continues until no further synchronization requests
+ * remain or a synchronization cycle fails.
+ */
+const runSyncLoop = async (): Promise<void> => {
+  while (syncRequested) {
+    syncRequested = false
+    await sync()
+  }
 }
 
 /**
@@ -166,13 +192,24 @@ const uploadProfile = async () => {
   const profile = getProfile()
   if (!profile.needsSync) return
 
+  const snapshot = JSON.stringify(profile)
   const syncedAt = new Date().toISOString()
-  profile.lastSyncedAt = syncedAt
 
-  await supabaseDb.updateProfile(profile)
+  await supabaseDb.updateProfile({
+    ...profile,
+    lastSyncedAt: syncedAt,
+  })
 
-  profile.needsSync = false
-  saveProfile(profile)
+  const currentProfile = getProfile()
+
+  // Preserve local changes made during the upload.
+  if (JSON.stringify(currentProfile) !== snapshot) return
+
+  saveProfile({
+    ...currentProfile,
+    lastSyncedAt: syncedAt,
+    needsSync: false,
+  })
 }
 
 /**
