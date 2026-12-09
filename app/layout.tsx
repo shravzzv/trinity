@@ -89,7 +89,7 @@ export default function RootLayout({
                 disableTransitionOnChange
               >
                 <TooltipProvider>{children}</TooltipProvider>
-                <Toaster richColors />
+                <Toaster richColors position='top-right' />
               </ThemeProvider>
             </SerwistProvider>
           </AuthProvider>
