@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: '14.5'
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       fasts: {
@@ -25,6 +50,7 @@ export type Database = {
           streak_status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           ended_at: string
@@ -63,6 +89,7 @@ export type Database = {
           id: string
           profile_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at: string
@@ -95,12 +122,13 @@ export type Database = {
           fasting_session: Json | null
           id: string
           last_synced_at: string | null
+          longest_streak: number
           preferred_fast_start_time: Json | null
-          streak: number
           target_weight_kg: number | null
           updated_at: string
           xp: number
         }
+        ComputedFields: never
         Insert: {
           anchors?: number
           created_at?: string
@@ -108,8 +136,8 @@ export type Database = {
           fasting_session?: Json | null
           id: string
           last_synced_at?: string | null
+          longest_streak?: number
           preferred_fast_start_time?: Json | null
-          streak?: number
           target_weight_kg?: number | null
           updated_at?: string
           xp?: number
@@ -121,13 +149,46 @@ export type Database = {
           fasting_session?: Json | null
           id?: string
           last_synced_at?: string | null
+          longest_streak?: number
           preferred_fast_start_time?: Json | null
-          streak?: number
           target_weight_kg?: number | null
           updated_at?: string
           xp?: number
         }
         Relationships: []
+      }
+      streak_history: {
+        Row: {
+          created_at: string
+          date: string
+          id: string
+          profile_id: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          date: string
+          id: string
+          profile_id: string
+          status: string
+        }
+        Update: {
+          created_at?: string
+          date?: string
+          id?: string
+          profile_id?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'streak_history_profile_id_fkey'
+            columns: ['profile_id']
+            isOneToOne: false
+            referencedRelation: 'profiles'
+            referencedColumns: ['id']
+          },
+        ]
       }
       weight_entries: {
         Row: {
@@ -138,6 +199,7 @@ export type Database = {
           updated_at: string
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
@@ -172,6 +234,7 @@ export type Database = {
           id: string
           profile_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           deleted_at: string
@@ -327,6 +390,9 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {},
   },

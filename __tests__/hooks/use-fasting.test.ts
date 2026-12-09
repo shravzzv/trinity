@@ -32,6 +32,7 @@ const createFast = (): Fast => ({
   planId: '23:1',
   streakStatus: 'completed',
   needsSync: false,
+  updatedAt: '',
 })
 
 describe('useFasting', () => {

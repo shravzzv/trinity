@@ -1,11 +1,28 @@
+/**
+ * @fileoverview Contains a custom hook to manage state concerning
+ * Trinity's gamification domain.
+ */
+
 'use client'
 
 import { INITIAL_ANCHORS } from '@/constants/gamification'
-import { getLevelForXp, shouldCelebrateStreak } from '@/lib/gamification'
+import {
+  getCurrentStreak,
+  getLevelForXp,
+  shouldAwardAnchor,
+  shouldCelebrateStreak,
+} from '@/lib/gamification'
 import { getProfile, updateProfile } from '@/lib/profile'
 import { requestSync, subscribeToSync } from '@/lib/sync'
-import type { Achievement } from '@/types/gamification'
+import type {
+  Achievement,
+  RecordStreakOutcomeParams,
+  ResetStreakHistoryParams,
+  StreakHistoryItem,
+} from '@/types/gamification'
 import { useEffect, useState } from 'react'
+import { v4 as uuidv4 } from 'uuid'
+import * as indexedDb from '@/lib/indexed-db'
 
 /**
  * Result returned by {@link useGamification}.
@@ -18,11 +35,6 @@ interface UseGamificationResult {
    * The user's total experience points.
    */
   xp: number
-
-  /**
-   * The user's current consecutive streak.
-   */
-  streak: number
 
   /**
    * The number of unused Anchors available.
@@ -54,16 +66,6 @@ interface UseGamificationResult {
   spendAnchor: () => void
 
   /**
-   * Increments the user's current streak by one.
-   */
-  incrementStreak: () => void
-
-  /**
-   * Resets the user's current streak to zero.
-   */
-  resetStreak: () => void
-
-  /**
    * The next achievement waiting to be presented to the user.
    *
    * Returns `null` when there are no pending achievements.
@@ -76,6 +78,39 @@ interface UseGamificationResult {
    * If additional achievements are waiting, the next one becomes current.
    */
   dismissAchievement: () => void
+
+  /**
+   * The authoritative history of recorded fasting outcomes.
+   * Used to derive the current streak and streak calendar.
+   */
+  streakHistory: StreakHistoryItem[]
+
+  /**
+   * Records a fasting outcome in the streak history.
+   *
+   * The new entry is persisted locally and queued for synchronization
+   * with the cloud.
+   *
+   * @param outcome - The fasting outcome to record.
+   * @throws If the outcome cannot be persisted locally.
+   */
+  recordStreakOutcome: (outcome: RecordStreakOutcomeParams) => Promise<void>
+
+  /**
+   * Clears the user's streak history, resetting their current streak
+   * and streak calendar.
+   *
+   * The longest streak record is retained if requested.
+   *
+   * @param params - Options controlling which streak data is retained.
+   */
+  resetStreakHistory: (params: ResetStreakHistoryParams) => Promise<void>
+
+  /**
+   * The user's longest recorded fasting streak.
+   * This personal record may be retained independently of streak history.
+   */
+  longestStreak: number
 }
 
 /**
@@ -92,10 +127,11 @@ interface UseGamificationResult {
  */
 export const useGamification = (): UseGamificationResult => {
   const [xp, setXp] = useState(0)
-  const [streak, setStreak] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
+  const [longestStreak, setLongestStreak] = useState(0)
   const [anchors, setAnchors] = useState(INITIAL_ANCHORS)
   const [achievements, setAchievements] = useState<Achievement[]>([])
+  const [streakHistory, setStreakHistory] = useState<StreakHistoryItem[]>([])
 
   const queueAchievement = (achievement: Achievement) => {
     setAchievements((prev) => [...prev, achievement])
@@ -103,6 +139,14 @@ export const useGamification = (): UseGamificationResult => {
 
   const dismissAchievement = () => {
     setAchievements((prev) => prev.slice(1))
+  }
+
+  const celebrateStreak = (streak: number) => {
+    queueAchievement({
+      type: 'streak',
+      title: `${streak} day streak!`,
+      description: 'Your consistency is paying off. Keep the momentum going!',
+    })
   }
 
   const awardXp = (amount: number) => {
@@ -170,54 +214,120 @@ export const useGamification = (): UseGamificationResult => {
     void requestSync()
   }
 
-  const incrementStreak = () => {
-    const updatedProfile = updateProfile((profile) => ({
-      ...profile,
-      streak: profile.streak + 1,
+  /**
+   * Records a fasting outcome in the streak history and updates
+   * the user's gamification progress accordingly.
+   *
+   * @param outcome - The fasting outcome to record.
+   * @throws If the outcome cannot be persisted locally.
+   */
+  const recordStreakOutcome = async ({
+    date,
+    status,
+  }: RecordStreakOutcomeParams) => {
+    const newStreakHistoryItem: StreakHistoryItem = {
+      id: uuidv4(),
+      date,
+      status,
       needsSync: true,
-    }))
-
-    const nextStreak = updatedProfile.streak
-    setStreak(nextStreak)
-
-    if (shouldCelebrateStreak(nextStreak)) {
-      queueAchievement({
-        type: 'streak',
-        title: `${nextStreak} day streak!`,
-        description: 'Your consistency is paying off. Keep the momentum going!',
-      })
     }
 
+    let prevHistory: StreakHistoryItem[] = []
+
+    setStreakHistory((prev) => {
+      if (!prev) return prev
+
+      prevHistory = prev
+      return [...prev, newStreakHistoryItem]
+    })
+
+    const currentStreak = getCurrentStreak([
+      ...streakHistory,
+      newStreakHistoryItem,
+    ])
+
+    if (currentStreak > getProfile().longestStreak) {
+      const updatedProfile = updateProfile((profile) => ({
+        ...profile,
+        longestStreak: Math.max(profile.longestStreak, currentStreak),
+        needsSync: true,
+      }))
+
+      setLongestStreak(updatedProfile.longestStreak)
+    }
+
+    try {
+      await indexedDb.addStreakHistoryItem(newStreakHistoryItem)
+      void requestSync()
+    } catch (error) {
+      setStreakHistory(prevHistory)
+      throw Error('Failed to update the streak history', { cause: error })
+    }
+
+    if (shouldCelebrateStreak(currentStreak)) {
+      celebrateStreak(currentStreak)
+    }
+
+    if (shouldAwardAnchor(currentStreak)) {
+      awardAnchor()
+    }
+  }
+
+  const resetStreakHistory = async ({
+    preserveLongestStreak,
+  }: ResetStreakHistoryParams) => {
+    let prevHistory: StreakHistoryItem[] = []
+
+    setStreakHistory((prev) => {
+      prevHistory = prev ?? []
+      return []
+    })
+
+    try {
+      await indexedDb.emptyStreakHistory()
+    } catch (error) {
+      setStreakHistory(prevHistory)
+      throw Error('Failed to reset the streak history', { cause: error })
+    }
+
+    if (!preserveLongestStreak) await resetLongestStreak()
     void requestSync()
   }
 
-  const resetStreak = () => {
+  const resetLongestStreak = async () => {
     const updatedProfile = updateProfile((profile) => ({
       ...profile,
-      streak: 0,
+      longestStreak: 0,
       needsSync: true,
     }))
 
-    setStreak(updatedProfile.streak)
-
-    void requestSync()
+    setLongestStreak(updatedProfile.longestStreak)
   }
 
   const hydrateProfile = () => {
     const profile = getProfile()
 
     setXp(profile.xp)
-    setStreak(profile.streak)
     setAnchors(profile.anchors)
+    setLongestStreak(profile.longestStreak)
+  }
+
+  const hydrateStreakHistory = async () => {
+    const streakHistory = await indexedDb.getStreakHistory()
+    setStreakHistory(streakHistory)
   }
 
   useEffect(() => {
     const hydrate = async () => {
       try {
         hydrateProfile()
+        hydrateStreakHistory()
 
         await requestSync()
+
+        // hydrate again should any changes be downloaded on sync
         hydrateProfile()
+        hydrateStreakHistory()
       } finally {
         setIsLoading(false)
       }
@@ -229,6 +339,7 @@ export const useGamification = (): UseGamificationResult => {
   useEffect(() => {
     const listener = () => {
       hydrateProfile()
+      hydrateStreakHistory()
     }
 
     const unsubscribe = subscribeToSync(listener)
@@ -238,15 +349,16 @@ export const useGamification = (): UseGamificationResult => {
 
   return {
     xp,
-    streak,
     anchors,
     awardXp,
     isLoading,
     awardAnchor,
     spendAnchor,
-    resetStreak,
-    incrementStreak,
+    streakHistory,
+    longestStreak,
     dismissAchievement,
+    resetStreakHistory,
+    recordStreakOutcome,
     currentAchievement: achievements[0] ?? null,
   }
 }

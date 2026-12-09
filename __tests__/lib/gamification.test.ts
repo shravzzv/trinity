@@ -3,11 +3,13 @@ import {
   getLevelForXp,
   getLevelProgress,
   getLongestStreak,
-  getStreakCalendarDays,
+  getStreakCalendarDates,
+  getCurrentStreak,
   getStreakStatus,
   shouldAwardAnchor,
   shouldCelebrateStreak,
 } from '@/lib/gamification'
+import { createStreakHistoryItem } from '@/lib/test-helpers'
 import type { Fast } from '@/types/fasting'
 import type { StreakStatus } from '@/types/gamification'
 
@@ -65,98 +67,6 @@ describe('getStreakStatus', () => {
         isAnchored: true,
       }),
     ).toBe('anchored')
-  })
-})
-
-describe('getStreakCalendarDays', () => {
-  it('groups completed fasts', () => {
-    const result = getStreakCalendarDays([
-      {
-        id: '1',
-        startedAt: '2026-07-01T18:00:00.000Z',
-        endedAt: '2026-07-02T17:00:00.000Z',
-        streakStatus: 'completed',
-        planId: '23:1',
-        needsSync: false,
-        updatedAt: new Date().toISOString(),
-      },
-    ])
-
-    expect(result.completed).toEqual([new Date('2026-07-02T17:00:00.000Z')])
-    expect(result.missed).toEqual([])
-    expect(result.anchored).toEqual([])
-  })
-
-  it('groups missed fasts', () => {
-    const result = getStreakCalendarDays([
-      {
-        id: '1',
-        startedAt: '2026-07-02T18:00:00.000Z',
-        endedAt: '2026-07-03T12:00:00.000Z',
-        streakStatus: 'missed',
-        planId: '23:1',
-        needsSync: false,
-        updatedAt: new Date().toISOString(),
-      },
-    ])
-
-    expect(result.completed).toEqual([])
-    expect(result.missed).toEqual([new Date('2026-07-03T12:00:00.000Z')])
-    expect(result.anchored).toEqual([])
-  })
-
-  it('groups anchored fasts', () => {
-    const result = getStreakCalendarDays([
-      {
-        id: '1',
-        startedAt: '2026-07-03T18:00:00.000Z',
-        endedAt: '2026-07-04T17:00:00.000Z',
-        streakStatus: 'anchored',
-        planId: '23:1',
-        needsSync: false,
-        updatedAt: new Date().toISOString(),
-      },
-    ])
-
-    expect(result.completed).toEqual([])
-    expect(result.missed).toEqual([])
-    expect(result.anchored).toEqual([new Date('2026-07-04T17:00:00.000Z')])
-  })
-
-  it('groups multiple fasts', () => {
-    const result = getStreakCalendarDays([
-      {
-        id: '1',
-        startedAt: '2026-07-01T18:00:00.000Z',
-        endedAt: '2026-07-02T17:00:00.000Z',
-        streakStatus: 'completed',
-        planId: '23:1',
-        needsSync: false,
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: '2',
-        startedAt: '2026-07-02T18:00:00.000Z',
-        endedAt: '2026-07-03T10:00:00.000Z',
-        streakStatus: 'missed',
-        planId: '23:1',
-        needsSync: false,
-        updatedAt: new Date().toISOString(),
-      },
-      {
-        id: '3',
-        startedAt: '2026-07-03T18:00:00.000Z',
-        endedAt: '2026-07-04T17:00:00.000Z',
-        streakStatus: 'anchored',
-        planId: '23:1',
-        needsSync: false,
-        updatedAt: new Date().toISOString(),
-      },
-    ])
-
-    expect(result.completed).toHaveLength(1)
-    expect(result.missed).toHaveLength(1)
-    expect(result.anchored).toHaveLength(1)
   })
 })
 
@@ -384,5 +294,285 @@ describe('shouldCelebrateStreak', () => {
     expect(shouldCelebrateStreak(101)).toBe(false)
     expect(shouldCelebrateStreak(150)).toBe(false)
     expect(shouldCelebrateStreak(299)).toBe(false)
+  })
+})
+
+describe('getCurrentStreak', () => {
+  it('should return 0 when streak history is empty', () => {
+    expect(getCurrentStreak([])).toBe(0)
+  })
+
+  it('should return 1 after the first completed fast', () => {
+    const history = [createStreakHistoryItem()]
+
+    expect(getCurrentStreak(history)).toBe(1)
+  })
+
+  it('should return 10 after 10 consecutive completed fasts', () => {
+    const history = Array.from({ length: 10 }, () => createStreakHistoryItem())
+
+    expect(getCurrentStreak(history)).toBe(10)
+  })
+
+  it('should reset the current streak to 0 after a missed fast', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-01'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-02'),
+        status: 'missed',
+      }),
+    ]
+
+    expect(getCurrentStreak(history)).toBe(0)
+  })
+
+  it('should count only consecutive outcomes after the most recent missed fast', () => {
+    const history = [
+      ...Array.from({ length: 10 }, (_, i) =>
+        createStreakHistoryItem({
+          date: new Date(Date.UTC(2026, 10, i + 1)),
+        }),
+      ),
+      createStreakHistoryItem({
+        date: new Date('2026-11-11'),
+        status: 'missed',
+      }),
+      ...Array.from({ length: 5 }, (_, i) =>
+        createStreakHistoryItem({
+          date: new Date(Date.UTC(2026, 10, i + 12)),
+        }),
+      ),
+    ]
+
+    expect(getCurrentStreak(history)).toBe(5)
+  })
+
+  it('should increment the current streak for an anchored fast', () => {
+    const history = [
+      createStreakHistoryItem({ status: 'completed' }),
+      createStreakHistoryItem({ status: 'anchored' }),
+      createStreakHistoryItem({ status: 'completed' }),
+    ]
+
+    expect(getCurrentStreak(history)).toBe(3)
+  })
+
+  it('should calculate the current streak in chronological order', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-11'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-09'),
+        status: 'missed',
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-10'),
+      }),
+    ]
+
+    expect(getCurrentStreak(history)).toBe(2)
+  })
+
+  it('should not require consecutive calendar days', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-01'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-05'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-11'),
+      }),
+    ]
+
+    expect(getCurrentStreak(history)).toBe(3)
+  })
+
+  it('should process multiple outcomes on the same day chronologically', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-11T12:00:00Z'),
+        status: 'missed',
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-11T10:00:00Z'),
+      }),
+    ]
+
+    expect(getCurrentStreak(history)).toBe(0)
+  })
+
+  it('should not mutate the supplied streak history', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-11'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-09'),
+      }),
+    ]
+
+    const originalHistory = [...history]
+
+    getCurrentStreak(history)
+
+    expect(history).toEqual(originalHistory)
+  })
+})
+
+describe('getStreakCalendarDates', () => {
+  it('should return empty arrays when history is empty', () => {
+    const { missed, anchored, completed } = getStreakCalendarDates([])
+
+    expect(missed).toEqual([])
+    expect(anchored).toEqual([])
+    expect(completed).toEqual([])
+  })
+
+  it('should group dates by their recorded status', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-09T10:00:00.000Z'),
+        status: 'completed',
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-10T10:00:00.000Z'),
+        status: 'missed',
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-11T10:00:00.000Z'),
+        status: 'anchored',
+      }),
+    ]
+
+    const { missed, anchored, completed } = getStreakCalendarDates(history)
+
+    expect(missed).toEqual([history[1].date])
+    expect(anchored).toEqual([history[2].date])
+    expect(completed).toEqual([history[0].date])
+  })
+
+  it('should represent each calendar day at most once', () => {
+    const history = [
+      createStreakHistoryItem({}),
+      createStreakHistoryItem({}),
+      createStreakHistoryItem({}),
+    ]
+
+    const { completed, anchored, missed } = getStreakCalendarDates(history)
+
+    expect(completed.length).toBe(1)
+    expect(missed).toEqual([])
+    expect(anchored).toEqual([])
+  })
+
+  it('should follow the completed > anchored > missed prority of statues when multiples exist', () => {
+    const history = [
+      createStreakHistoryItem({
+        status: 'completed',
+      }),
+      createStreakHistoryItem({
+        status: 'missed',
+      }),
+      createStreakHistoryItem({
+        status: 'anchored',
+      }),
+    ]
+
+    const { missed, anchored, completed } = getStreakCalendarDates(history)
+
+    expect(completed.length).toBe(1)
+    expect(missed.length).toBe(0)
+    expect(anchored.length).toBe(0)
+  })
+
+  it('should prioritize anchored over missed on the same day', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date(2026, 10, 11, 8),
+        status: 'missed',
+      }),
+      createStreakHistoryItem({
+        date: new Date(2026, 10, 11, 12),
+        status: 'anchored',
+      }),
+    ]
+
+    const { missed, anchored, completed } = getStreakCalendarDates(history)
+
+    expect(missed).toEqual([])
+    expect(anchored).toEqual([history[1].date])
+    expect(completed).toEqual([])
+  })
+
+  it('should prioritize completed regardless of input order', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date(2026, 10, 11, 8),
+        status: 'missed',
+      }),
+      createStreakHistoryItem({
+        date: new Date(2026, 10, 11, 12),
+        status: 'anchored',
+      }),
+      createStreakHistoryItem({
+        date: new Date(2026, 10, 11, 18),
+        status: 'completed',
+      }),
+    ]
+
+    const expected = {
+      missed: [],
+      anchored: [],
+      completed: [history[2].date],
+    }
+
+    expect(getStreakCalendarDates(history)).toEqual(expected)
+    expect(getStreakCalendarDates([...history].reverse())).toEqual(expected)
+  })
+
+  it('should distinguish calendar days across months and years', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date(2026, 9, 11, 10),
+        status: 'completed',
+      }),
+      createStreakHistoryItem({
+        date: new Date(2026, 10, 11, 10),
+        status: 'completed',
+      }),
+      createStreakHistoryItem({
+        date: new Date(2027, 10, 11, 10),
+        status: 'completed',
+      }),
+    ]
+
+    const { completed } = getStreakCalendarDates(history)
+
+    expect(completed).toHaveLength(3)
+    expect(completed).toEqual(
+      expect.arrayContaining(history.map((item) => item.date)),
+    )
+  })
+
+  it('should not modify the original streak history', () => {
+    const history = [
+      createStreakHistoryItem({
+        date: new Date('2026-11-11T10:00:00.000Z'),
+      }),
+      createStreakHistoryItem({
+        date: new Date('2026-11-09T10:00:00.000Z'),
+      }),
+    ]
+
+    const originalOrder = [...history]
+
+    getStreakCalendarDates(history)
+
+    expect(history).toEqual(originalOrder)
   })
 })

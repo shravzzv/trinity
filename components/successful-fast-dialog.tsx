@@ -16,6 +16,7 @@ import { useFastingContext } from '@/providers/fasting-provider'
 import { xpRewards } from '@/constants/gamification'
 import NumberFlow, { NumberFlowGroup } from '@number-flow/react'
 import { SUCCESSFUL_FAST_STARTED_AT } from '@/constants/storage-keys'
+import { getCurrentStreak } from '@/lib/gamification'
 
 const MotionCard = motion.create(Card)
 const MotionDialogTitle = motion.create(DialogTitle)
@@ -51,8 +52,10 @@ export default function SuccessfulFastDialog({
   open,
   onOpenChange,
 }: SuccessfulFastDialogProps) {
-  const { streak } = useGamificationContext()
   const { session } = useFastingContext()
+
+  const { streakHistory } = useGamificationContext()
+  const currentStreak = getCurrentStreak(streakHistory)
 
   const [xpLocal, setxpLocal] = useState(0)
   const [fastHours, setFastHours] = useState(0)
@@ -60,9 +63,9 @@ export default function SuccessfulFastDialog({
   const [streakLocal, setStreakLocal] = useState(0)
 
   useEffect(() => {
-    const syncStreak = () => setStreakLocal(Math.max(0, streak - 1))
+    const syncStreak = () => setStreakLocal(Math.max(0, currentStreak - 1))
     syncStreak()
-  }, [streak])
+  }, [currentStreak])
 
   const getSessionTime = () => {
     if (!session) throw Error
@@ -94,7 +97,7 @@ export default function SuccessfulFastDialog({
     }, 150)
   }
 
-  const incrementStreak = () => setStreakLocal(streak)
+  const incrementStreak = () => setStreakLocal(currentStreak)
 
   const incrementFastHours = () => {
     const targetHours = getSessionTime().hours
@@ -136,7 +139,7 @@ export default function SuccessfulFastDialog({
     setFastHours(0)
     setFastMinutes(0)
     setxpLocal(0)
-    setStreakLocal(Math.max(0, streak - 1))
+    setStreakLocal(Math.max(0, currentStreak - 1))
 
     localStorage.removeItem(SUCCESSFUL_FAST_STARTED_AT)
   }
