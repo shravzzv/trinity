@@ -87,10 +87,12 @@ Run end-to-end tests:
 npm run e2e
 ```
 
-## Project Status
+## ## Project Status
 
-Trinity has reached a complete first release as a focused, functional fasting tracker.
+Trinity is in active development and daily personal use as a fasting and weight management companion.
 
-The application is available as an installable Progressive Web App and is designed to work across devices while remaining usable offline.
+The application is available as an installable, offline-capable Progressive Web App, with cloud synchronization across devices.
 
-Further development will be driven primarily by real-world usage and feedback rather than a fixed feature roadmap.
+Development is driven primarily by real-world usage, with an emphasis on reliability, usability, and incremental improvements rather than a fixed feature roadmap.
+
+Trinity also serves as a long-term learning project for exploring software architecture, product design, and user experience.
