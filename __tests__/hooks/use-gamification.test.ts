@@ -12,6 +12,7 @@ jest.mock('@/lib/indexed-db', () => ({
   getStreakHistory: jest.fn().mockResolvedValue([]),
   addStreakHistoryItem: jest.fn().mockResolvedValue(undefined),
   emptyStreakHistory: jest.fn().mockResolvedValue(undefined),
+  deleteStreakHistoryThrough: jest.fn().mockResolvedValue(undefined),
 }))
 
 describe('useGamification', () => {
@@ -171,7 +172,7 @@ describe('useGamification', () => {
       })
 
       expect(result.current.streakHistory).toEqual([])
-      expect(indexedDb.emptyStreakHistory).toHaveBeenCalled()
+      expect(indexedDb.deleteStreakHistoryThrough).toHaveBeenCalled()
     })
   })
 
