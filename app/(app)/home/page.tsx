@@ -14,6 +14,8 @@ import { useWeightContext } from '@/providers/weight-provider'
 import { useGamificationContext } from '@/providers/gamification-provider'
 import AchievementCelebrationDialog from '@/components/achievement-celebration-dialog'
 import { useEffect, useState } from 'react'
+import { useNetworkContext } from '@/providers/network-provider'
+import { requestSync } from '@/lib/sync'
 
 export default function Page() {
   const {
@@ -65,6 +67,14 @@ export default function Page() {
     const showAchivement = () => setShowAchivementCelebration(true)
     if (currentAchievement) showAchivement()
   }, [currentAchievement, showSuccessfulFastDialog])
+
+  const { isOnline } = useNetworkContext()
+
+  useEffect(() => {
+    if (!isOnline) return
+
+    void requestSync().catch(console.error)
+  }, [isOnline])
 
   return (
     <>
