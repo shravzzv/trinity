@@ -329,3 +329,55 @@ export const getStreakCalendarDates = (
 
   return calendarDates
 }
+
+/**
+ * Returns the most recent of two streak history reset timestamps.
+ *
+ * A null timestamp represents the absence of a reset.
+ *
+ * @param first - The first reset timestamp.
+ * @param second - The second reset timestamp.
+ * @return The most recent reset timestamp, or null if neither exists.
+ */
+export const getLatestStreakHistoryResetAt = (
+  first: string | null,
+  second: string | null,
+): string | null => {
+  if (first === null) return second
+  if (second === null) return first
+
+  return new Date(first).getTime() >= new Date(second).getTime()
+    ? first
+    : second
+}
+
+/**
+ * Determines whether a streak history entry predates or coincides
+ * with the most recent reset.
+ *
+ * @param item - The recorded streak outcome.
+ * @param resetAt - The most recent reset timestamp.
+ * @return Whether the entry has been invalidated by the reset.
+ */
+export const isStreakHistoryItemObsolete = (
+  item: StreakHistoryItem,
+  resetAt: string | null,
+): boolean => {
+  if (resetAt === null) return false
+
+  return item.date.getTime() <= new Date(resetAt).getTime()
+}
+
+/**
+ * Returns streak history entries that remain valid after a reset.
+ *
+ * @param history - The recorded streak outcomes.
+ * @param resetAt - The most recent reset timestamp.
+ * @return The history excluding entries invalidated by the reset.
+ */
+export const getValidStreakHistory = (
+  history: StreakHistoryItem[],
+  resetAt: string | null,
+): StreakHistoryItem[] => {
+  return history.filter((item) => !isStreakHistoryItemObsolete(item, resetAt))
+}
