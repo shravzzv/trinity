@@ -74,6 +74,9 @@ export default function SettingsDataSection() {
       await resetStreakHistory({ preserveLongestStreak })
       setIsStreakHistoryResetDialogOpen(false)
       toast.success('Streak history has been reset')
+    } catch (error) {
+      console.error(error)
+      toast.error('Failed to finish resetting streak history')
     } finally {
       setIsStreakHistoryResetLoading(false)
     }
