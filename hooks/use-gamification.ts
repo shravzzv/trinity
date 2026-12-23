@@ -8,7 +8,10 @@
 import { INITIAL_ANCHORS } from '@/constants/gamification'
 import {
   getCurrentStreak,
+  getLatestStreakHistoryResetAt,
   getLevelForXp,
+  getValidStreakHistory,
+  isStreakHistoryItemObsolete,
   shouldAwardAnchor,
   shouldCelebrateStreak,
 } from '@/lib/gamification'
@@ -232,6 +235,15 @@ export const useGamification = (): UseGamificationResult => {
       needsSync: true,
     }
 
+    if (
+      isStreakHistoryItemObsolete(
+        newStreakHistoryItem,
+        getProfile().streakHistoryResetAt,
+      )
+    ) {
+      return
+    }
+
     let prevHistory: StreakHistoryItem[] = []
 
     setStreakHistory((prev) => {
@@ -273,35 +285,45 @@ export const useGamification = (): UseGamificationResult => {
     }
   }
 
+  /**
+   * Resets streak history locally and queues the reset for cloud
+   * synchronization.
+   *
+   * The reset timestamp is persisted before obsolete history is
+   * removed so the operation can be recovered and retried.
+   *
+   * @param params - Options governing the reset.
+   */
   const resetStreakHistory = async ({
     preserveLongestStreak,
-  }: ResetStreakHistoryParams) => {
-    let prevHistory: StreakHistoryItem[] = []
+  }: ResetStreakHistoryParams): Promise<void> => {
+    const resetAt = new Date().toISOString()
 
-    setStreakHistory((prev) => {
-      prevHistory = prev ?? []
-      return []
-    })
-
-    try {
-      await indexedDb.emptyStreakHistory()
-    } catch (error) {
-      setStreakHistory(prevHistory)
-      throw Error('Failed to reset the streak history', { cause: error })
-    }
-
-    if (!preserveLongestStreak) await resetLongestStreak()
-    void requestSync()
-  }
-
-  const resetLongestStreak = async () => {
     const updatedProfile = updateProfile((profile) => ({
       ...profile,
-      longestStreak: 0,
+      streakHistoryResetAt: getLatestStreakHistoryResetAt(
+        profile.streakHistoryResetAt,
+        resetAt,
+      ),
+      longestStreak: preserveLongestStreak ? profile.longestStreak : 0,
       needsSync: true,
     }))
 
+    const boundary = updatedProfile.streakHistoryResetAt
+
+    setStreakHistory((prev) => getValidStreakHistory(prev, boundary))
+
     setLongestStreak(updatedProfile.longestStreak)
+
+    try {
+      await indexedDb.deleteStreakHistoryThrough(boundary)
+    } catch (error) {
+      throw Error('Failed to remove obsolete streak history', {
+        cause: error,
+      })
+    } finally {
+      void requestSync().catch(console.error)
+    }
   }
 
   const hydrateProfile = () => {
@@ -312,9 +334,16 @@ export const useGamification = (): UseGamificationResult => {
     setLongestStreak(profile.longestStreak)
   }
 
-  const hydrateStreakHistory = async () => {
-    const streakHistory = await indexedDb.getStreakHistory()
-    setStreakHistory(streakHistory)
+  /**
+   * Restores valid streak history from local persistence.
+   *
+   * Entries invalidated by the most recent reset are excluded.
+   */
+  const hydrateStreakHistory = async (): Promise<void> => {
+    const history = await indexedDb.getStreakHistory()
+    const { streakHistoryResetAt } = getProfile()
+
+    setStreakHistory(getValidStreakHistory(history, streakHistoryResetAt))
   }
 
   useEffect(() => {
