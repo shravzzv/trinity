@@ -25,9 +25,12 @@ import * as supabaseDb from '@/lib/supabase-db'
 import { createClient } from '@/supabase/client'
 import type { Fast } from '@/types/fasting'
 import type { WeightEntry } from '@/types/weight'
-import { getProfile, saveProfile } from './profile'
+import { getProfile, saveProfile, updateProfile } from './profile'
 import type { SyncListener } from '@/types/sync'
-import type { StreakHistoryItem } from '@/types/gamification'
+import {
+  getLatestStreakHistoryResetAt,
+  getValidStreakHistory,
+} from './gamification'
 
 /**
  * Represents the currently running synchronization loop, if any.
@@ -124,24 +127,6 @@ const runSyncLoop = async (): Promise<void> => {
 }
 
 /**
- * Performs a complete synchronization cycle.
- *
- * Synchronization uploads pending local changes before downloading
- * remote changes. Once both phases complete, subscribers are notified
- * so application state can reflect any changes made to local
- * persistence.
- */
-const sync = async (): Promise<void> => {
-  if (!(await canSync())) return
-
-  // These phases are intentionally sequential.
-  await uploadPendingChanges()
-  await downloadRemoteChanges()
-
-  notifySyncListeners()
-}
-
-/**
  * Determines whether synchronization can currently proceed.
  *
  * Synchronization is skipped when there is no authenticated user.
@@ -159,30 +144,63 @@ const canSync = async (): Promise<boolean> => {
 }
 
 /**
- * Uploads every locally modified record to Supabase.
+ * Performs a complete synchronization cycle.
+ *
+ * Each domain follows its own synchronization lifecycle.
+ * Once all domains have been synchronized, subscribers are
+ * notified so application state can reflect changes to
+ * local persistence.
  */
-const uploadPendingChanges = async (): Promise<void> => {
+const sync = async (): Promise<void> => {
+  if (!(await canSync())) return
+
+  await syncProfile()
+  await syncEditableHistory()
+  await syncStreakHistory()
+
+  notifySyncListeners()
+}
+
+/**
+ * Synchronizes the user's profile, uploading pending local
+ * changes before incorporating remote changes.
+ */
+const syncProfile = async (): Promise<void> => {
+  await uploadProfile()
+  await downloadProfile()
+}
+
+/**
+ * Synchronizes the user's editable fasting and weight histories.
+ *
+ * Pending local records and deletions are uploaded before
+ * remote records and deletion tombstones are incorporated
+ * into local persistence.
+ */
+const syncEditableHistory = async (): Promise<void> => {
+  await Promise.all([uploadFasts(), uploadWeightEntries()])
+
+  await uploadPendingDeletes()
+
+  await Promise.all([downloadFasts(), downloadWeightEntries()])
+
   await Promise.all([
-    uploadProfile(),
-    uploadFasts(),
-    uploadWeightEntries(),
-    uploadPendingDeletes(),
-    uploadStreakHistory(),
+    downloadFastsDeletions(),
+    downloadWeightEntriesDeletions(),
   ])
 }
 
 /**
- * Downloads remote changes from Supabase.
+ * Synchronizes immutable streak history while respecting the
+ * most recent reset boundary.
+ *
+ * Reset reconciliation precedes the synchronization of
+ * individual streak history entries.
  */
-const downloadRemoteChanges = async (): Promise<void> => {
-  await Promise.all([
-    downloadProfile(),
-    downloadFasts(),
-    downloadWeightEntries(),
-    downloadFastsDeletions(),
-    downloadWeightEntriesDeletions(),
-    downloadStreakHistory(),
-  ])
+const syncStreakHistory = async (): Promise<void> => {
+  await reconcileStreakHistoryReset()
+  await uploadStreakHistory()
+  await downloadStreakHistory()
 }
 
 /**
@@ -424,17 +442,46 @@ const downloadWeightEntriesDeletions = async (): Promise<void> => {
 }
 
 /**
- * Uploads locally stored streak history entries that are pending synchronization.
+ * Reconciles the streak history reset boundary with the cloud
+ * and removes obsolete local history.
  *
- * Successfully uploaded entries are marked as synchronized in IndexedDB.
+ * Local changes made during the remote request are preserved.
+ *
+ * @return The latest locally known reset timestamp.
  */
-const uploadStreakHistory = async () => {
-  const streakHistory: StreakHistoryItem[] = await indexedDb.getStreakHistory()
-  if (streakHistory.length === 0) return
-
-  const historyNeedingSync = streakHistory.filter(
-    (item) => item.needsSync === true,
+const reconcileStreakHistoryReset = async (): Promise<string | null> => {
+  const remoteResetAt = await supabaseDb.reconcileStreakHistoryReset(
+    getProfile().streakHistoryResetAt,
   )
+
+  const updatedProfile = updateProfile((profile) => ({
+    ...profile,
+    streakHistoryResetAt: getLatestStreakHistoryResetAt(
+      profile.streakHistoryResetAt,
+      remoteResetAt,
+    ),
+  }))
+
+  await indexedDb.deleteStreakHistoryThrough(
+    updatedProfile.streakHistoryResetAt,
+  )
+
+  return updatedProfile.streakHistoryResetAt
+}
+
+/**
+ * Uploads valid streak history entries that are pending
+ * synchronization.
+ */
+const uploadStreakHistory = async (): Promise<void> => {
+  const history = await indexedDb.getStreakHistory()
+  const { streakHistoryResetAt } = getProfile()
+
+  const historyNeedingSync = getValidStreakHistory(
+    history,
+    streakHistoryResetAt,
+  ).filter((item) => item.needsSync)
+
   if (historyNeedingSync.length === 0) return
 
   await supabaseDb.insertStreakHistory(historyNeedingSync)
@@ -445,24 +492,21 @@ const uploadStreakHistory = async () => {
 }
 
 /**
- * Downloads and syncs streak history entries from the cloud which
- * aren't yet present locally.
+ * Downloads remote streak history and incorporates entries
+ * that remain valid under the latest reset boundary.
  */
-const downloadStreakHistory = async () => {
+const downloadStreakHistory = async (): Promise<void> => {
   const remoteHistory = await supabaseDb.getStreakHistory()
-  const localHistory = await indexedDb.getStreakHistory()
 
-  if (remoteHistory.length === 0 && localHistory.length === 0) return
+  await reconcileStreakHistoryReset()
 
-  const localHistoryById = new Map(localHistory.map((item) => [item.id, item]))
-
-  const remoteHistoryToLocalize = remoteHistory.filter(
-    (remoteItem) => !localHistoryById.has(remoteItem.id),
+  const validRemoteHistory = getValidStreakHistory(
+    remoteHistory,
+    getProfile().streakHistoryResetAt,
   )
 
-  if (remoteHistoryToLocalize.length === 0) return
+  await indexedDb.mergeStreakHistory(validRemoteHistory)
 
-  await Promise.all(
-    remoteHistoryToLocalize.map((item) => indexedDb.addStreakHistoryItem(item)),
-  )
+  // Protect against a local reset made during the merge.
+  await indexedDb.deleteStreakHistoryThrough(getProfile().streakHistoryResetAt)
 }
