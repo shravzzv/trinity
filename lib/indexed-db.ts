@@ -265,26 +265,87 @@ export const addStreakHistoryItem = async (item: StreakHistoryItem) => {
 }
 
 /**
- * Marks a streak history item as synchronized.
- * Streak history is immutable.
- *
- * @param item - The streak history item to mark as synchronized.
- */
-export const markStreakHistoryItemAsSynced = async (
-  item: StreakHistoryItem,
-) => {
-  const db = await getDb()
-
-  await db.put(STREAK_HISTORY_STORE_NAME, {
-    ...item,
-    needsSync: false,
-  })
-}
-
-/**
  * Clears up streak history from the local db.
  */
 export const emptyStreakHistory = async () => {
   const db = await getDb()
   await db.clear(STREAK_HISTORY_STORE_NAME)
+}
+
+/**
+ * Atomically deletes streak history entries invalidated by a reset.
+ * Entries dated after the reset remain unchanged.
+ *
+ * @param resetAt - The most recent reset timestamp.
+ */
+export const deleteStreakHistoryThrough = async (
+  resetAt: string | null,
+): Promise<void> => {
+  if (resetAt === null) return
+
+  const db = await getDb()
+  const transaction = db.transaction(STREAK_HISTORY_STORE_NAME, 'readwrite')
+
+  const obsoleteIds = await transaction.store
+    .index('date')
+    .getAllKeys(IDBKeyRange.upperBound(new Date(resetAt)))
+
+  await Promise.all([
+    ...obsoleteIds.map((id) => transaction.store.delete(id)),
+    transaction.done,
+  ])
+}
+
+/**
+ * Marks an existing streak history entry as synchronized.
+ *
+ * The entry is retrieved and updated within the same transaction
+ * to prevent deleted entries from being inadvertently restored.
+ *
+ * @param item - The successfully uploaded streak history entry.
+ */
+export const markStreakHistoryItemAsSynced = async (
+  item: StreakHistoryItem,
+): Promise<void> => {
+  const db = await getDb()
+  const transaction = db.transaction(STREAK_HISTORY_STORE_NAME, 'readwrite')
+
+  const existingItem = await transaction.store.get(item.id)
+
+  if (existingItem) {
+    await transaction.store.put({
+      ...existingItem,
+      needsSync: false,
+    })
+  }
+
+  await transaction.done
+}
+
+/**
+ * Incorporates previously unknown streak history entries into
+ * the local database.
+ *
+ * Existing entries are left unchanged. All new entries are
+ * inserted within a single transaction.
+ *
+ * @param history - The downloaded streak history.
+ */
+export const mergeStreakHistory = async (
+  history: StreakHistoryItem[],
+): Promise<void> => {
+  if (history.length === 0) return
+
+  const db = await getDb()
+  const transaction = db.transaction(STREAK_HISTORY_STORE_NAME, 'readwrite')
+
+  for (const item of history) {
+    const existingItem = await transaction.store.get(item.id)
+
+    if (!existingItem) {
+      await transaction.store.add(item)
+    }
+  }
+
+  await transaction.done
 }
