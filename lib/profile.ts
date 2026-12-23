@@ -27,6 +27,7 @@ const DEFAULT_PROFILE: Profile = {
   targetWeightKg: null,
   fastingSession: null,
   anchors: INITIAL_ANCHORS,
+  streakHistoryResetAt: null,
   preferredFastStartTime: null,
 }
 
@@ -47,7 +48,10 @@ export const getProfile = (): Profile => {
   }
 
   try {
-    return JSON.parse(saved) as Profile
+    return {
+      ...DEFAULT_PROFILE,
+      ...JSON.parse(saved),
+    } as Profile
   } catch (error) {
     console.error('Hydrating profile from local storage failed', error)
     localStorage.removeItem(PROFILE_STORAGE_KEY)

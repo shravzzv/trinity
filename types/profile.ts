@@ -44,4 +44,12 @@ export interface Profile {
 
   /** The user's preferred fasting start time, or null if not set. */
   preferredFastStartTime: PreferredFastStartTime | null
+
+  /**
+   * The timestamp of the most recent streak history reset.
+   *
+   * A value of null indicates that streak history has never
+   * been reset.
+   */
+  streakHistoryResetAt: string | null
 }
