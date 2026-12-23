@@ -124,6 +124,7 @@ export type Database = {
           last_synced_at: string | null
           longest_streak: number
           preferred_fast_start_time: Json | null
+          streak_history_reset_at: string | null
           target_weight_kg: number | null
           updated_at: string
           xp: number
@@ -138,6 +139,7 @@ export type Database = {
           last_synced_at?: string | null
           longest_streak?: number
           preferred_fast_start_time?: Json | null
+          streak_history_reset_at?: string | null
           target_weight_kg?: number | null
           updated_at?: string
           xp?: number
@@ -151,6 +153,7 @@ export type Database = {
           last_synced_at?: string | null
           longest_streak?: number
           preferred_fast_start_time?: Json | null
+          streak_history_reset_at?: string | null
           target_weight_kg?: number | null
           updated_at?: string
           xp?: number
@@ -264,7 +267,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      reconcile_streak_history_reset: {
+        Args: { requested_reset_at?: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
