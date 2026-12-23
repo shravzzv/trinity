@@ -475,6 +475,8 @@ const toProfile = (row: Tables<'profiles'>): Profile => {
 
     lastSyncedAt: row.last_synced_at,
     needsSync: false,
+
+    streakHistoryResetAt: row.streak_history_reset_at,
   }
 }
 
@@ -534,36 +536,6 @@ export const getStreakHistory = async (): Promise<StreakHistoryItem[]> => {
 }
 
 /**
- * Inserts streak history entries into the database for the current user.
- *
- * The entries retain their local IDs so that their identities remain
- * consistent across local and remote storage.
- *
- * @param history - The streak history entries to insert.
- * @throws If retrieving the profile ID or inserting the entries fails.
- */
-export const insertStreakHistory = async (history: StreakHistoryItem[]) => {
-  if (history.length === 0) return
-
-  const supabase = createClient()
-  const profileId = await getProfileId(supabase)
-
-  const streakHistoryRows = history.map((item) =>
-    toStreakHistoryRow(item, profileId),
-  )
-
-  const { error } = await supabase
-    .from('streak_history')
-    .insert(streakHistoryRows)
-
-  if (error) {
-    throw Error('Inserting streak history failed', {
-      cause: error,
-    })
-  }
-}
-
-/**
  * Converts a database streak history row into a local history item.
  *
  * Database entries are considered synchronized because they have
@@ -597,5 +569,64 @@ const toStreakHistoryRow = (
     profile_id: profileId,
     date: item.date.toISOString(),
     status: item.status,
+  }
+}
+
+/**
+ * Reconciles the local and remote streak history reset timestamps.
+ *
+ * The latest reset is persisted remotely, and obsolete remote
+ * history is deleted within the same transaction.
+ *
+ * @param resetAt - The most recent locally known reset timestamp.
+ * @return The authoritative remote reset timestamp.
+ */
+export const reconcileStreakHistoryReset = async (
+  resetAt: string | null,
+): Promise<string | null> => {
+  const supabase = createClient()
+
+  const { data, error } = await supabase.rpc(
+    'reconcile_streak_history_reset',
+    resetAt === null ? {} : { requested_reset_at: resetAt },
+  )
+
+  if (error) {
+    throw Error('Reconciling streak history reset failed', {
+      cause: error,
+    })
+  }
+
+  return data
+}
+
+/**
+ * Uploads recorded streak outcomes without modifying existing
+ * remote entries.
+ *
+ * Previously uploaded entries are ignored, allowing failed
+ * synchronization attempts to be retried safely.
+ *
+ * @param history - The streak history entries to upload.
+ */
+export const insertStreakHistory = async (
+  history: StreakHistoryItem[],
+): Promise<void> => {
+  if (history.length === 0) return
+
+  const supabase = createClient()
+  const profileId = await getProfileId(supabase)
+
+  const rows = history.map((item) => toStreakHistoryRow(item, profileId))
+
+  const { error } = await supabase.from('streak_history').upsert(rows, {
+    onConflict: 'id',
+    ignoreDuplicates: true,
+  })
+
+  if (error) {
+    throw Error('Uploading streak history failed', {
+      cause: error,
+    })
   }
 }
