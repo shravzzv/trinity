@@ -2,6 +2,7 @@ import { renderHook, act, waitFor } from '@testing-library/react'
 import { useGamification } from '@/hooks/use-gamification'
 import { INITIAL_ANCHORS } from '@/constants/gamification'
 import * as indexedDb from '@/lib/indexed-db'
+import { updateProfile } from '@/lib/profile'
 
 jest.mock('@/lib/sync', () => ({
   requestSync: jest.fn().mockResolvedValue(undefined),
@@ -94,6 +95,30 @@ describe('useGamification', () => {
           needsSync: true,
         },
       ])
+    })
+
+    it('does not record an obsolete streak outcome', async () => {
+      updateProfile((profile) => ({
+        ...profile,
+        streakHistoryResetAt: '2026-11-12T12:00:00.000Z',
+      }))
+
+      const { result } = renderHook(() => useGamification())
+
+      await waitFor(() => {
+        expect(result.current.isLoading).toBe(false)
+      })
+
+      await act(async () => {
+        await result.current.recordStreakOutcome({
+          date: new Date('2026-11-11T10:00:00.000Z'),
+          status: 'completed',
+        })
+      })
+
+      expect(result.current.streakHistory).toEqual([])
+      expect(result.current.longestStreak).toBe(0)
+      expect(indexedDb.addStreakHistoryItem).not.toHaveBeenCalled()
     })
 
     it('preserves previously recorded streak outcomes', async () => {
