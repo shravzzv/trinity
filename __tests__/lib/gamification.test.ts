@@ -8,6 +8,9 @@ import {
   getStreakStatus,
   shouldAwardAnchor,
   shouldCelebrateStreak,
+  getLatestStreakHistoryResetAt,
+  isStreakHistoryItemObsolete,
+  getValidStreakHistory,
 } from '@/lib/gamification'
 import { createStreakHistoryItem } from '@/lib/test-helpers'
 import type { Fast } from '@/types/fasting'
@@ -574,5 +577,143 @@ describe('getStreakCalendarDates', () => {
     getStreakCalendarDates(history)
 
     expect(history).toEqual(originalOrder)
+  })
+})
+
+describe('getLatestStreakHistoryResetAt', () => {
+  const earlier = '2026-11-10T12:00:00.000Z'
+  const later = '2026-11-12T12:00:00.000Z'
+
+  it('should return null when neither reset exists', () => {
+    expect(getLatestStreakHistoryResetAt(null, null)).toBeNull()
+  })
+
+  it('should return the first timestamp when the second is null', () => {
+    expect(getLatestStreakHistoryResetAt(earlier, null)).toBe(earlier)
+  })
+
+  it('should return the second timestamp when the first is null', () => {
+    expect(getLatestStreakHistoryResetAt(null, later)).toBe(later)
+  })
+
+  it('should return the first timestamp when it is more recent', () => {
+    expect(getLatestStreakHistoryResetAt(later, earlier)).toBe(later)
+  })
+
+  it('should return the second timestamp when it is more recent', () => {
+    expect(getLatestStreakHistoryResetAt(earlier, later)).toBe(later)
+  })
+
+  it('should return the timestamp when both timestamps are equal', () => {
+    expect(getLatestStreakHistoryResetAt(earlier, earlier)).toBe(earlier)
+  })
+
+  it('should compare timestamps independently of timezone offsets', () => {
+    const first = '2026-11-12T13:00:00+02:00'
+    const second = '2026-11-12T12:00:00Z'
+
+    expect(getLatestStreakHistoryResetAt(first, second)).toBe(second)
+  })
+})
+
+describe('isStreakHistoryItemObsolete', () => {
+  const resetAt = '2026-11-12T12:00:00.000Z'
+
+  it('should preserve an entry when no reset has occurred', () => {
+    const item = createStreakHistoryItem()
+
+    expect(isStreakHistoryItemObsolete(item, null)).toBe(false)
+  })
+
+  it('should invalidate an entry dated before the reset', () => {
+    const item = createStreakHistoryItem({
+      date: new Date('2026-11-12T11:00:00.000Z'),
+    })
+
+    expect(isStreakHistoryItemObsolete(item, resetAt)).toBe(true)
+  })
+
+  it('should invalidate an entry dated exactly at the reset', () => {
+    const item = createStreakHistoryItem({
+      date: new Date(resetAt),
+    })
+
+    expect(isStreakHistoryItemObsolete(item, resetAt)).toBe(true)
+  })
+
+  it('should preserve an entry dated after the reset', () => {
+    const item = createStreakHistoryItem({
+      date: new Date('2026-11-12T13:00:00.000Z'),
+    })
+
+    expect(isStreakHistoryItemObsolete(item, resetAt)).toBe(false)
+  })
+})
+
+describe('getValidStreakHistory', () => {
+  const resetAt = '2026-11-12T12:00:00.000Z'
+
+  const obsoleteItem = createStreakHistoryItem({
+    id: 'obsolete',
+    date: new Date('2026-11-12T11:00:00.000Z'),
+  })
+
+  const boundaryItem = createStreakHistoryItem({
+    id: 'boundary',
+    date: new Date(resetAt),
+  })
+
+  const validItem = createStreakHistoryItem({
+    id: 'valid',
+    date: new Date('2026-11-12T13:00:00.000Z'),
+  })
+
+  it('should return an empty array when history is empty', () => {
+    expect(getValidStreakHistory([], resetAt)).toEqual([])
+  })
+
+  it('should preserve all entries when no reset has occurred', () => {
+    const history = [obsoleteItem, boundaryItem, validItem]
+
+    expect(getValidStreakHistory(history, null)).toEqual(history)
+  })
+
+  it('should exclude entries invalidated by the reset', () => {
+    const history = [obsoleteItem, boundaryItem, validItem]
+
+    expect(getValidStreakHistory(history, resetAt)).toEqual([validItem])
+  })
+
+  it('should return an empty array when all entries are obsolete', () => {
+    const history = [obsoleteItem, boundaryItem]
+
+    expect(getValidStreakHistory(history, resetAt)).toEqual([])
+  })
+
+  it('should preserve all entries when none are obsolete', () => {
+    expect(getValidStreakHistory([validItem], resetAt)).toEqual([validItem])
+  })
+
+  it('should preserve the relative order of valid entries', () => {
+    const anotherValidItem = createStreakHistoryItem({
+      id: 'another-valid',
+      date: new Date('2026-11-12T14:00:00.000Z'),
+    })
+
+    const history = [anotherValidItem, obsoleteItem, validItem]
+
+    expect(getValidStreakHistory(history, resetAt)).toEqual([
+      anotherValidItem,
+      validItem,
+    ])
+  })
+
+  it('should not modify the original streak history', () => {
+    const history = [obsoleteItem, boundaryItem, validItem]
+    const originalHistory = [...history]
+
+    getValidStreakHistory(history, resetAt)
+
+    expect(history).toEqual(originalHistory)
   })
 })
