@@ -57,3 +57,23 @@ Read README.md for an overview of the project.
 - Communicate consequential decisions and assumptions.
 - Summarize changes and verification results upon completion.
 - Do not commit, push, merge, or deploy without authorization.
+
+## Trinity implementation guidelines
+
+- Keep domain logic in `lib/`, shared types in `types/`, and stateful
+  workflows in `hooks/`. Use `providers/` to share state across components.
+- Name measurements with their units (e.g. `weightKg`). Document units,
+  ordering, and missing values in JSDoc for public APIs.
+- Await local writes before calling `requestSync()`. Keep tracking usable
+  offline and preserve pending changes across reloads and failed uploads.
+- Keep coordination between browser storage and Supabase in `lib/sync.ts`.
+  Preserve deletion tombstones and never mark a record as synced if it
+  changed during upload.
+- Mirror source paths in `__tests__/` for Jest. Cover user flows in `e2e/`
+  with Playwright. For sync changes, test retries, concurrent edits, and
+  deletions while offline.
+- Scope remote data access to the authenticated user. Keep Supabase row
+  level security intact and exclude health data and tokens from logs.
+- Decide routine implementation details independently. Obtain explicit
+  authorization before destructive operations, commits, pushes, merges,
+  or deployments.
